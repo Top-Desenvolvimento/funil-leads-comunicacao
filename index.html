@@ -158,6 +158,10 @@ table.lista .pp{padding:2px 8px;font-size:11.5px}
 table.lista .ppv{display:none}table.lista .pp0 .ppv{display:inline;opacity:.8}table.lista tr:hover .ppv,table.lista .pp:focus-visible .ppv{display:inline}
 table.lista td.obs{max-width:200px;min-width:110px}
 table.lista .obsc{font-size:12px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.card-novo{background:#f3f2f0;border-color:#e6e3df}.card-novo input,.card-novo select,.card-novo textarea{background:#fff}
+.filtros{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;background:#f6f5f3;border:1px solid #ebe8e4;border-radius:12px;padding:12px 14px;margin-bottom:12px}
+.filtros input,.filtros select{background:#fff}.filtros .pp0{background:#fff}
+.filtros .par{display:flex;gap:4px}.filtros input[type=date]{width:128px;padding-left:6px;padding-right:4px;font-size:12.5px}.filtros #fb{width:190px}.filtros #mes{width:150px}
 </style>
 </head>
 <body>
@@ -436,15 +440,13 @@ function vHojeLanc(){if(S.db&&isLive(mesAtual)&&typeof assinarMes==="function")a
   else h+=`<div class="empty" style="margin-top:10px">Nenhuma consulta agendada para hoje.</div>`;
   return h+`</div>`}
 async function roboAgora(){if(!S.isAdm)return;const antes=S.robo_simular;S.robo_simular=false;try{await rodarRobo()}finally{S.robo_simular=antes}}
-function vLanc(){const mes=S.mes,todos=leadsDo(mes),ls=todos.filter(l=>!riscoDe(l)),dups=dupsDe(ls),f=S.f,live=isLive(mes),w=podeEscrever()&&live;
+function leadsPorConsulta(ini,fim){const out=[];for(const m of MESES){if(m>fim.slice(0,7))continue;if(isLive(m)&&S.db)assinarMes(m);for(const l of ativos(m))if(l.agendamento&&l.agendamento>=ini&&l.agendamento<=fim)out.push(l)}return out}
+function vLanc(){const mes=S.mes,f=S.f,modoC=f.modo==="consulta";const cIni=f.cDe||mes+"-01",cFim=f.cAte||fimMes(mes);
+  const todos=modoC?leadsPorConsulta(cIni,cFim):leadsDo(mes),ls=todos.filter(l=>!riscoDe(l)),dups=dupsDe(ls),live=isLive(mes),w=podeEscrever()&&live;
   const nRisc=todos.length-ls.length;
   let h=vHojeLanc();
   if(w)h+=novoLeadForm();
-  h+=`<div class="card"><div class="row" style="justify-content:space-between">
-    <div class="row"><label class="f" for="mes">Mês<select id="mes" data-a="mes">${mesOpts(mes)}</select></label>
-    <div><div class="small muted">${NUM.format(ls.length)} leads neste mês${nRisc?` · ${NUM.format(nRisc)} transferidos para meses seguintes`:""}</div></div></div>
-    ${live?"":`<span class="banner info">Mês arquivado: dados importados da planilha, somente leitura.</span>`}
-  </div></div>`;
+  if(!live&&!modoC)h+=`<div class="banner info">Mês arquivado: dados importados da planilha, somente leitura.</div>`;
   if(live&&S.isOwner&&mes==="2026-11"&&S.migr===false)h+=`<div class="banner warn"><b>${ls.length?"A importação de novembro não terminou.":"Novembro ainda está vazio."}</b> Importe os 304 leads de novembro da planilha antes de a equipe começar. <button class="btn pri" data-a="importar" id="btn-imp">Importar novembro</button><span id="imp-prog"></span></div>`;
   if(live&&!S.db)h+=`<div class="banner bad">Entre na sua conta para lançar e editar leads.</div>`;
   else if(live&&!podeEscrever())h+=`<div class="banner warn">Seu acesso é só de leitura. Peça à administradora para te convidar como Editor.</div>`;
@@ -459,18 +461,20 @@ function vLanc(){const mes=S.mes,todos=leadsDo(mes),ls=todos.filter(l=>!riscoDe(
   let vis=base.filter(l=>(!f.sit||(f.sit==="Agendado"?noGrupoAg(l):(l.situacao||"(vazio)")===f.sit))&&(!f.res||(noGrupoAg(l)&&resAg(l)===f.res))&&(!f.pend||alertas(l,dups).length)&&(!f.dup||dups.set.has(l.key)||dups.prim.has(l.key)));
   vis=vis.slice().sort((a,b)=>(b.data||"").localeCompare(a.data||"")||((b.criado||"").localeCompare(a.criado||"")));
   const resps=[...new Set(ls.map(l=>l.resp).filter(Boolean))];
-  h+=`<div class="card"><h2>Leads de ${nomeMes(mes)} <small>clique em um lead para atualizar o funil</small></h2>
-  <div class="row" style="margin-bottom:10px">
+  h+=`<div class="card"><div class="row" style="justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+   <h2 style="margin:0">${modoC?`Consultas de ${f.cDe||f.cAte?esc(fmtData(cIni)+" a "+fmtData(cFim)):nomeMes(mes)} <small>${NUM.format(ls.length)} consultas · leads de qualquer mês de entrada · vale para a meta</small>`:`Leads de ${nomeMes(mes)} <small>${NUM.format(ls.length)} leads${mes===mesAtual?" até hoje":""}${nRisc?` · ${NUM.format(nRisc)} transferidos`:""} · pela data de entrada</small>`}</h2>
+   <div class="seg" role="group" aria-label="Ver por"><button data-a="lmodo" data-v="entrada" aria-pressed="${!modoC}">Mês de entrada</button><button data-a="lmodo" data-v="consulta" aria-pressed="${modoC}">Mês da consulta</button></div></div>
+  ${modoC?`<div class="banner info" style="margin-bottom:10px">Mostrando todas as consultas marcadas para <b>${f.cDe||f.cAte?esc(fmtData(cIni)+" a "+fmtData(cFim)):nomeMes(mes)}</b>, inclusive de leads que entraram em meses anteriores ou foram reagendados para este mês. A meta conta a presença no mês da consulta. Troque o mês no campo <b>Mês</b> acima ou use "Consulta de / até".</div>`:""}
+  <div class="filtros">
+    <label class="f" for="mes">${modoC?"Mês da consulta":"Mês"}<select id="mes" data-a="mes">${mesOpts(mes)}</select></label>
     <label class="f" for="fb">Buscar<input id="fb" data-a="f" data-k="busca" placeholder="telefone, código, observação" value="${esc(f.busca)}"></label>
     <div class="f"><span>Cidade</span>${pp("cidade",f.cidade,"f:cidade",true,"Todas")}</div>
     <div class="f"><span>Canal</span>${pp("canal",f.canal,"f:canal",true,"Todos")}</div>
     <div class="f"><span>Interesse</span>${pp("interesse",f.interesse,"f:interesse",true,"Todos")}</div>
     <div class="f"><span>Resultado da consulta</span>${pp("status",f.st==="__sem"?"Sem resultado":f.st,"f:st",true,"Todos")}</div>
-    <label class="f" for="fed">Entrada de<input type="date" id="fed" data-a="f" data-k="eDe" value="${esc(f.eDe)}"></label>
-    <label class="f" for="fea">até<input type="date" id="fea" data-a="f" data-k="eAte" value="${esc(f.eAte)}"></label>
-    <label class="f" for="fcd">Consulta de<input type="date" id="fcd" data-a="f" data-k="cDe" value="${esc(f.cDe)}"></label>
-    <label class="f" for="fca2">até<input type="date" id="fca2" data-a="f" data-k="cAte" value="${esc(f.cAte)}"></label>
     <div class="f"><span>Responsável</span>${pp("agPor",f.resp,"f:resp",true,"Todos")}</div>
+    <div class="f"><span>Entrada (de / até)</span><div class="par"><input type="date" id="fed" aria-label="Entrada de" data-a="f" data-k="eDe" value="${esc(f.eDe)}"><input type="date" id="fea" aria-label="Entrada até" data-a="f" data-k="eAte" value="${esc(f.eAte)}"></div></div>
+    <div class="f"><span>Consulta (de / até)</span><div class="par"><input type="date" id="fcd" aria-label="Consulta de" data-a="f" data-k="cDe" value="${esc(f.cDe)}"><input type="date" id="fca2" aria-label="Consulta até" data-a="f" data-k="cAte" value="${esc(f.cAte)}"></div></div>
   </div>
   ${dups.set.size?`<div class="banner bad" style="margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span><b>${NUM.format(dups.prim.size)} paciente${dups.prim.size>1?"s":""} lançado${dups.prim.size>1?"s":""} em duplicidade</b> neste mês (mesmo telefone ou COD). Em <b>vermelho</b>, o 1º lançamento; em <b>amarelo</b>, o lançamento repetido: verifiquem quem agendou por engano e peçam a exclusão.</span><button class="btn" data-a="dupf">${f.dup?"Mostrar todos":"Ver só as duplicidades"}</button></div>`:""}
   <div class="chips" style="margin-bottom:12px">
@@ -498,7 +502,7 @@ function vLanc(){const mes=S.mes,todos=leadsDo(mes),ls=todos.filter(l=>!riscoDe(
     if(vis.length>f.lim)h+=`<div class="row" style="justify-content:center;margin-top:10px"><button class="btn" data-a="mais">Mostrar mais (${NUM.format(vis.length-f.lim)} restantes)</button></div>`}
   h+=`<div class="legend" style="margin-top:10px"><span><i style="background:var(--bad)"></i>duplicado: 1º lançamento</span><span><i style="background:var(--warn)"></i>duplicado: lançamento repetido</span><span><i class="alert a-bad"></i>falta data / agendado sem data</span><span><i class="alert a-warn"></i>consulta passou sem baixa</span></div></div>`;
   return h}
-function novoLeadForm(){return `<div class="card"><h2>Novo lead <small>entra no mês da data de entrada</small></h2>
+function novoLeadForm(){return `<div class="card card-novo"><h2>Novo lead <small>entra no mês da data de entrada</small></h2>
   <form id="fnovo" class="newlead" autocomplete="off">
    <label class="f" for="n-data">Data<input type="date" id="n-data" required value="${hoje}"></label>
    <label class="f" for="n-contato">Contato (telefone)<input id="n-contato" data-a="ntel" required placeholder="54 99999-9999"></label>
@@ -1070,7 +1074,7 @@ function periodoRanking(){const r=S.rk||{p:"hoje"},p=r.p;const d=new Date(hoje+"
   if(p==="ano")return [mesAtual.slice(0,4)+"-01-01",hoje,"Ano de "+mesAtual.slice(0,4)]
   if(p==="custom"){let a=r.de||hoje,b=r.ate||hoje;if(a>b)[a,b]=[b,a];return [a,b,fmtData(a)+" a "+fmtData(b)]}
   return [hoje,hoje,"Hoje"]}
-function calcRanking(ini,fim){const g={};const add=n=>g[n]||(g[n]={ag:0,pres:0,falt:0});for(const n of EQUIPE)add(n);let midia=0;
+function calcRanking(ini,fim){for(const m of MESES)if(isLive(m)&&m<=fim.slice(0,7)&&S.db)assinarMes(m);const g={};const add=n=>g[n]||(g[n]={ag:0,pres:0,falt:0});for(const n of EQUIPE)add(n);let midia=0;
   for(const k of MESES){if(k.slice(0,7)>fim.slice(0,7)&&k>mesAtual)continue;
     for(const l of ativos(k)){if(!(noGrupoAg(l)||R.agend(l)))continue;const n=agendadorNome(l)||"Sem responsável";
       const da=diaDoAgendamento(l);if(da&&da>=ini&&da<=fim)add(n).ag++;
@@ -1233,7 +1237,7 @@ function vFiltroMetas(K,ini,fim,rot,col,cs){const f=S.mf||{},p=f.p||"mes";
       ?`<div class="kpis" style="margin-top:14px">${kpi("Presenças de mídia",NUM.format(t.pres),esc(rot),"var(--accent)")}${kpi("Meta da Juliana",reais(t.pres*META.juli),"R$ "+META.juli+" × presenças","var(--ok)")}</div>`
       :`<div class="kpis" style="margin-top:14px">${kpi("Presenças",NUM.format(t.pres),reais(t.pres*META.presenca),"var(--info)")}${kpi("Limpezas",NUM.format(t.limp),reais(t.limp*META.limpeza)+(t.verif?" · "+t.verif+" a verificar":""),"var(--accent)")}${kpi("Proced. pagos",NUM.format(t.proc),reais(t.proc*META.proc),"var(--muted)")}${kpi("Meta de "+col,reais(t.total),esc(rot),"var(--ok)")}</div>`}
   return h+`<div class="small muted" style="margin-top:10px">As presenças contam pela data da consulta. O valor de cada paciente e a limpeza continuam sendo lançados na tabela de conferência abaixo.</div></div>`}
-function vMetas(K){const [ini,fim,rot]=periodoMetas(K);const col=(S.mf&&S.mf.col)||"";
+function vMetas(K){const [ini,fim,rot]=periodoMetas(K);for(const m of MESES)if(isLive(m)&&m<=fim.slice(0,7)&&S.db)assinarMes(m);const col=(S.mf&&S.mf.col)||"";
   const psAll=presencasPeriodo(ini,fim).sort((a,b)=>(a.agendamento||"").localeCompare(b.agendamento||""));const csAll=psAll.map(l=>[l,calcMeta(l)]);
   // mesmo paciente (telefone ou COD) com mais de uma presença no período: conta uma vez só
   marcarRepetidos(csAll);
@@ -1332,6 +1336,7 @@ document.addEventListener("click",e=>{const t=e.target.closest("[data-a]");
   else if(a==="finmodo"){S.fin_mode=t.dataset.v;render()}
   else if(a==="roborun"){rodarRobo()}
   else if(a==="roboagora"){roboAgora()}
+  else if(a==="lmodo"){S.f.modo=t.dataset.v;S.f.lim=150;if(t.dataset.v==="entrada"){S.f.cDe="";S.f.cAte=""}render()}
   else if(a==="dupf"){S.f.dup=!S.f.dup;S.f.lim=150;render()}
   else if(a==="mflimpar"){S.mf={};render()}
   else if(a==="admtab"){S.admTab=t.dataset.v;render();window.scrollTo(0,0)}
