@@ -287,6 +287,9 @@ function nomeEquipe(id){if(!id)return "";const n=S.names[id]||"";const f=semAc(n
 const meuNome=()=>{const n=nomeEquipe(S.me);return EQUIPE.includes(n)?n:""};
 const respNome=l=>agendadorNome(l)||(l.resp?nomeEquipe(l.resp)||nome(l.resp):"")||"";
 const agendadorNome=l=>l.agPor||(!l.live&&S.resp&&(S.resp[l.mes]||{})[l.key])||(l.live?nomeEquipe(quemAgendou(l)):"")||"";
+function presMidiaMes(mes){const fim=fimMes(mes);if(S.db)for(const m of MESES)if(isLive(m)&&m<=mes)assinarMes(m);
+  const ps=presencasPeriodo(mes+"-01",fim).sort((a,b)=>(a.agendamento||"").localeCompare(b.agendamento||""));
+  return marcarRepetidos(ps.map(l=>[l,{}])).filter(([l,c])=>!c.dup&&isMidia(l)).map(([l])=>l)}
 function porIntegrante(ls){const g={};for(const n of EQUIPE)g[n]={ag:0,pres:0,falt:0};
   for(const l of ls){if(!(noGrupoAg(l)||R.agend(l)))continue;const n=agendadorNome(l)||"Sem responsável";g[n]=g[n]||{ag:0,pres:0,falt:0};g[n].ag++;if(R.pres(l))g[n].pres++;if(R.falt(l))g[n].falt++}
   const midia=ls.filter(l=>R.pres(l)&&isMidia(l)).length;return {g,midia}}
@@ -486,11 +489,14 @@ const opts=(arr,v,vazio)=>(vazio!=null?`<option value="">${esc(vazio)}</option>`
 const mesOpts=v=>MESES.map(k=>`<option value="${k}"${k===v?" selected":""}>${nomeMes(k)}${isLive(k)?"":" · arquivo"}</option>`).join("");
 
 /* ---------------- LANÇAMENTOS ---------------- */
-function vConfMes(ls,mes,ativoF,botao){const cm=met(ls,mes);
+function vConfMes(ls,mes,ativoF,botao,comValor){const cm=met(ls,mes);
    const it=[["Leads",cm.leads],["Agendados",cm.agend],["Presenças",cm.pres],["Faltas",cm.falt],["Cancelados",cm.canc],["Em contato",cm.emc],["Perdeu interesse",cm.perd],["Aguardando baixa",cm.aguard]];
    let h=`<div class="conf" role="status" aria-live="polite"><span class="conf-t">Conferência ${ativoF?"do filtro":"do mês"}</span>${it.map(([n,v])=>`<span><b>${NUM.format(v)}</b> ${n}</span>`).join("")}<span><b>${pct(cm.comp)}</b> comparecimento</span>${ativoF&&botao?`<button class="btn" data-a="limpaf" style="margin-left:auto">Limpar filtros</button>`:""}</div>`;
    const pi=porIntegrante(ls);const nomes=Object.keys(pi.g).filter(n=>EQUIPE.includes(n)||pi.g[n].ag);
-   h+=`<div class="conf conf2"><span class="conf-t">Por integrante</span>${nomes.map(n=>`<span><b>${esc(n)}</b> agendou ${NUM.format(pi.g[n].ag)} · ${NUM.format(pi.g[n].pres)} presença${pi.g[n].pres===1?"":"s"}</span>`).join("")}<span><b>${MKT} (MKT)</b> ${NUM.format(pi.midia)} presenças das mídias</span></div>`;
+   // Juliana: no mês inteiro, conta igual à meta dela (consultas no mês, inclusive leads de meses anteriores, sem repetidos)
+   const jm=ativoF?null:presMidiaMes(mes);
+   const jtxt=jm?`${NUM.format(jm.length)} presença${jm.length===1?"":"s"} das mídias${comValor?" · "+reais(jm.length*META.juli):""}`:`${NUM.format(pi.midia)} presenças das mídias`;
+   h+=`<div class="conf conf2"><span class="conf-t">Por integrante</span>${nomes.map(n=>`<span><b>${esc(n)}</b> agendou ${NUM.format(pi.g[n].ag)} · ${NUM.format(pi.g[n].pres)} presença${pi.g[n].pres===1?"":"s"}</span>`).join("")}<span title="Presenças com consulta no mês vindas de Principal, Paralela, Facebook, Instagram, Site, TikTok, YouTube, Pinterest e WhatsApp dos anúncios (mesma conta da meta da Juliana)"><b>${MKT} (MKT)</b> ${jtxt}</span></div>`;
    return h}
 
 /* ---- topo dos Lançamentos: agendados de hoje + atualizar presenças ---- */
@@ -786,7 +792,7 @@ function vAdm(){if(!S.isAdm)return `<div class="card lock"><div><h2>Área admini
     h+=vZerar(S.mes);
     return h}
   // Conferência de metas
-  h+=`<div class="card"><h2 style="margin-bottom:10px">Conferência do mês · ${esc(nomeMes(S.mes))} <small>todos os leads do mês, sem filtros</small></h2>${vConfMes(ativos(S.mes),S.mes,false,false)}</div>`;
+  h+=`<div class="card"><h2 style="margin-bottom:10px">Conferência do mês · ${esc(nomeMes(S.mes))} <small>todos os leads do mês, sem filtros</small></h2>${vConfMes(ativos(S.mes),S.mes,false,false,true)}</div>`;
   h+=vMetas(S.mes);
   {const k=S.mes;
     const ls=ativos(k).filter(R.pres);const val=(S.adm[k]&&S.adm[k].valores)||{};
@@ -1112,7 +1118,7 @@ function resumoMes(mes){const ls=ativos(mes),m=met(ls,mes),f=finMes(mes);const P
   blocos.push({t:"Por canal",cab:["Canal","Leads","Agend.","Presenças","Faltas","Lead → Agend.","Comparec."],l:q("canal",[...new Set([...OPC.canal,...ls.map(l=>l.canal).filter(Boolean)])])});
   blocos.push({t:"Por interesse",cab:["Interesse","Leads","Agend.","Presenças","Faltas","Lead → Agend.","Comparec."],l:q("interesse",OPC.interesse)});
   const pi=porIntegrante(ls);const ln=Object.keys(pi.g).filter(n=>EQUIPE.includes(n)||pi.g[n].ag).map(n=>{const v=pi.g[n];return [n,v.ag,v.pres,v.falt,P(v.pres/(v.pres+v.falt))]});
-  ln.push([MKT+" (MKT) – presenças das mídias sociais","",pi.midia,"",""]);
+  ln.push([MKT+" (MKT) – presenças das mídias (consultas no mês, como na meta)","",presMidiaMes(mes).length,"",""]);
   blocos.push({t:"Por integrante",cab:["Integrante","Agendou","Presenças","Faltas","Comparec."],l:ln});
   return blocos}
 const pdfTxt=v=>String(v??"").replace(/\s*→\s*/g," para ").replace(/[^\x00-\xFF–—•·“”‘’…]/g,"");
