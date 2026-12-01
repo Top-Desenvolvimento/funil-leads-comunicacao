@@ -306,17 +306,63 @@ async function boot(){
       try{const p=await user.me();if(p&&S.me)S.names[S.me]=p.name||"Você"}catch(e){}}
     atualizarAdm();
     renderWho();
+    if(S.me)verificarIP();
     if(db){for(const k of MESES)if(isLive(k)&&k<=(mesAtual>"2026-11"?mesAtual:"2026-11"))assinarMes(k);assinarMes(S.mes);
       db.collection("camp").onSnapshot(snap=>{S.camp={};for(const d of snap.docs)if(d.exists)S.camp[d.id]=(d.data().mapa||{});agendarRender()},()=>{});
       db.collection("resp").onSnapshot(snap=>{S.resp={};for(const d of snap.docs)if(d.exists)S.resp[d.id]=(d.data().mapa||{});agendarRender()},()=>{});
       db.collection("risc").onSnapshot(snap=>{S.risc={};for(const d of snap.docs)if(d.exists)S.risc[d.id]=(d.data().itens||{});agendarSync();agendarRender()},()=>{});
       db.collection("solic").onSnapshot(snap=>{S.solic=snap.docs.filter(d=>d.exists).map(d=>({sid:d.id,...d.data()}));pedirNomes();agendarRender()},()=>{});
       db.collection("pub").onSnapshot(snap=>{S.pub={};for(const d of snap.docs)if(d.exists)S.pub[d.id]=d.data();agendarSync();agendarRender()},()=>{});
+      db.doc("rede/ips").onSnapshot(d=>{const v=(d.exists&&d.data())||{};S.ipCfg={ativo:!!v.ativo,lista:Array.isArray(v.lista)?v.lista:[]};agendarRender()},()=>{S.ipCfg={ativo:false,lista:[],semRegra:true};agendarRender()});
       db.doc("cfg/acesso").onSnapshot(d=>{S.cfg=(d.exists&&d.data())||{gestores:[]};atualizarAdm();agendarRender()},()=>{});
       if(S.isOwner){db.doc("sys/migracao-2026-11").onSnapshot(d=>{S.migr=!!(d.exists&&d.data().feito);agendarRender()},()=>{})}}
   }catch(e){S.err="Não foi possível conectar ao banco de dados.";}
   render();
 }
+/* ---- trava por local (IP) ---- */
+async function buscarIP(){
+  const fontes=[["https://api.ipify.org?format=json",r=>r.json().then(j=>j.ip)],["https://ipv4.icanhazip.com",r=>r.text()]];
+  for(const [u,f] of fontes){try{const c=new AbortController();const t=setTimeout(()=>c.abort(),6000);
+    const r=await fetch(u,{cache:"no-store",signal:c.signal});clearTimeout(t);if(!r.ok)continue;const ip=String(await f(r)).trim();if(/^[0-9a-f.:]+$/i.test(ip))return ip}catch(e){}}
+  return null}
+async function verificarIP(){const ip=await buscarIP();S.ipAtual=ip||"erro";S.ipEm=Date.now();agendarRender()}
+function ipConfere(ip,regra){regra=String(regra||"").trim();if(!regra||!ip)return false;
+  if(regra.endsWith("*"))regra=regra.slice(0,-1);
+  return regra.endsWith(".")||regra.endsWith(":")?ip.startsWith(regra):ip===regra}
+// null = liberado; "verificando" | "erro" | "fora" = bloqueado
+function estadoIP(){if(S.isAdm||!S.db||!S.me)return null;
+  if(!S.ipCfg)return "verificando";
+  if(!S.ipCfg.ativo||!S.ipCfg.lista.length)return null;
+  if(!S.ipAtual)return "verificando";if(S.ipAtual==="erro")return "erro";
+  return S.ipCfg.lista.some(x=>ipConfere(S.ipAtual,x.ip))?null:"fora"}
+function vBloqIP(st){
+  if(st==="verificando")return `<div class="card empty">Verificando o local de acesso…</div>`;
+  const msg=st==="erro"?"Não consegui confirmar a internet deste computador. Confira a conexão e tente de novo.":"O sistema só pode ser usado na internet das unidades da Top Estética Bucal.";
+  return `<div class="card lock"><div><h2>Acesso permitido só nas unidades</h2><p class="muted">${msg}</p>
+   ${st==="fora"?`<p class="small muted">Internet deste computador: <b class="num">${esc(S.ipAtual)}</b>. Se você está na clínica, peça para a gerência liberar este local.</p>`:""}
+   <div class="row" style="justify-content:center;margin-top:12px"><button class="btn" data-a="ipretry">Tentar de novo</button><button class="btn" data-a="ipsair">Sair</button></div></div></div>`}
+setInterval(()=>{if(S.me)verificarIP()},5*60*1000);
+window.addEventListener("focus",()=>{if(S.me&&(!S.ipEm||Date.now()-S.ipEm>60000))verificarIP()});
+window.addEventListener("online",()=>{if(S.me)verificarIP()});
+function vRede(){const c=S.ipCfg||{ativo:false,lista:[]};const lista=c.lista||[];
+  const aqui=S.ipAtual&&S.ipAtual!=="erro"?S.ipAtual:"";const jaTem=aqui&&lista.some(x=>ipConfere(aqui,x.ip));
+  let h=`<div class="card"><h2>Locais liberados <small>a equipe só entra pela internet destes locais</small></h2>`;
+  if(c.semRegra)h+=`<div class="banner warn" style="margin-bottom:10px">Falta publicar a regra "rede" no Firebase. Enquanto isso a trava fica desligada.</div>`;
+  h+=`<p class="small muted" style="margin-top:0">Vale para comercial, estágio e marketing. Você, a Thainá e a Marina entram de qualquer lugar. O robô de presenças não é afetado.</p>
+   <div class="row" style="align-items:center;gap:12px;margin-bottom:12px">
+    <button class="chip" data-a="ipativo" aria-pressed="${c.ativo}">${c.ativo?"Trava ligada":"Trava desligada"}</button>
+    <span class="small">${c.ativo?(lista.length?"A equipe fora destes locais vê a tela de bloqueio.":"Ligada, mas sem nenhum local: ninguém é bloqueado até você incluir um."):"Ninguém é bloqueado."}</span></div>
+   <div class="small" style="margin-bottom:10px">Internet deste computador agora: <b class="num">${aqui?esc(aqui):(S.ipAtual==="erro"?"não identificada":"verificando…")}</b>
+    ${aqui&&!jaTem?` <button class="btn" data-a="ipaddaqui" style="margin-left:8px">Liberar este local</button>`:(jaTem?` <span class="tag ok">já liberado</span>`:"")}</div>`;
+  if(lista.length)h+=`<div class="tablewrap"><table class="lista"><thead><tr><th>Local</th><th>IP</th><th></th></tr></thead><tbody>${lista.map((x,i)=>`<tr><td>${esc(x.local||"–")}</td><td class="num">${esc(x.ip)}</td><td style="text-align:right"><button class="btn" data-a="iprem" data-k="${i}">${S.ipRem===i?"Confirmar remoção":"Remover"}</button></td></tr>`).join("")}</tbody></table></div>`;
+  else h+=`<div class="small muted">Nenhum local cadastrado.</div>`;
+  h+=`<div class="row" style="margin-top:12px;align-items:flex-end"><label class="f" for="ip-local">Local<input id="ip-local" placeholder="Ex.: Caxias"></label>
+   <label class="f" for="ip-num">IP<input id="ip-num" class="num" placeholder="Ex.: 189.45.12.30"></label><button class="btn" data-a="ipadd">Incluir</button></div>
+   <p class="small muted" style="margin-bottom:0">Para descobrir o IP de uma unidade, abra este sistema (ou meuip.com.br) num computador de lá. Se a internet da unidade troca de IP, inclua o novo IP quando a equipe avisar do bloqueio. Para liberar uma faixa inteira, termine com * (ex.: 189.45.12.*).</p></div>`;
+  return h}
+async function salvarRede(mut){const c=JSON.parse(JSON.stringify(S.ipCfg||{ativo:false,lista:[]}));delete c.semRegra;c.lista=c.lista||[];mut(c);
+  c.em=new Date().toISOString();c.por=S.me||"";
+  try{await serial("rede",()=>S.db.doc("rede/ips").set(c));toast("Locais atualizados.")}catch(e){tratarErro(e)}}
 function assinarMes(k){if(!S.db||!isLive(k)||unsub[k])return;
   const t=setTimeout(()=>{S.stale=true;render()},10000);
   unsub[k]=S.db.collection("m/"+k+"/leads").onSnapshot(snap=>{
@@ -401,6 +447,8 @@ function render(){const m=document.getElementById("main");
   if(!S.hist){m.innerHTML=`<div class="card empty">${S.err?esc(S.err):"Carregando dados…"}</div>`;return}
   const foco=document.activeElement&&document.activeElement.id;const sel=foco&&document.activeElement.selectionStart;
   let h="";
+  const bq=estadoIP();document.getElementById("tabs").style.visibility=bq?"hidden":"";
+  if(bq){if(S.sel){S.sel=null;document.getElementById("drawer-root").innerHTML=""}fecharPP();m.innerHTML=vBloqIP(bq);return}
   if(S.err)h+=`<div class="banner bad">${esc(S.err)}</div>`;
   if(S.stale)h+=`<div class="banner warn">A conexão está lenta: os dados podem estar desatualizados.</div>`;
   if(S.view==="inicio")h+=vInicio();
@@ -696,12 +744,13 @@ function vAdm(){if(!S.isAdm)return `<div class="card lock"><div><h2>Área admini
   if(!S.admReady)return `<div class="card empty">Carregando dados administrativos…</div>`;
   const porMes={};const k0=S.mes;porMes[k0]=admMes(k0);
   const aba=S.admTab||"metas";const nSol=(S.solic||[]).filter(x=>x.status==="pendente").length;
-  const tabs=[["metas","Conferência de metas"],["presencas","Conferência de presenças"],["inclusoes","Inclusões e backups"],["exportar","Exportar"]];
+  const tabs=[["metas","Conferência de metas"],["presencas","Conferência de presenças"],["inclusoes","Inclusões e backups"],["exportar","Exportar"],["rede","Locais liberados"]];
   let h=`<div class="card"><div class="row" style="justify-content:space-between;align-items:flex-end">
    <label class="f" for="am">Mês<select id="am" data-a="mes">${mesOpts(S.mes)}</select></label>
    <span class="small muted">Os números de custo e retorno estão na aba Funil.</span></div>
    <div class="subtabs" role="tablist">${tabs.map(([k,t])=>`<button role="tab" class="subtab" data-a="admtab" data-v="${k}" aria-selected="${aba===k}">${t}${k==="inclusoes"&&nSol?` <span class="tag warn">${nSol}</span>`:""}</button>`).join("")}</div></div>`;
   if(aba==="presencas"){h+=vRobo();return h}
+  if(aba==="rede"){h+=vRede();return h}
   if(aba==="exportar"){h+=`<div class="card"><h2>Exportar ${esc(nomeMes(S.mes))} <small>leads com todas as informações e o resultado final do mês</small></h2>${barraExport(S.mes)}<div class="small muted" style="margin-top:8px">Para outro mês, troque o mês no campo acima.</div></div>`;return h}
   if(aba==="inclusoes"){h+=vSolic();
   {const k=S.mes,a=porMes[k]||admMes(k);
@@ -1380,6 +1429,15 @@ document.addEventListener("click",e=>{const t=e.target.closest("[data-a]");
   else if(a==="lmodo"){S.f.modo=t.dataset.v;S.f.lim=150;if(t.dataset.v==="entrada"){S.f.cDe="";S.f.cAte=""}render()}
   else if(a==="dupf"){S.f.dup=!S.f.dup;S.f.lim=150;render()}
   else if(a==="mflimpar"){S.mf={};render()}
+  else if(a==="ipretry"){S.ipAtual=null;render();verificarIP()}
+  else if(a==="ipsair"){const b=document.getElementById("fl-sair");if(b)b.click()}
+  else if(a==="ipativo"){salvarRede(c=>{c.ativo=!c.ativo})}
+  else if(a==="ipaddaqui"){const ip=S.ipAtual;const loc=((document.getElementById("ip-local")||{}).value||"").trim();salvarRede(c=>{c.lista.push({ip,local:loc||"Liberado pela gerência"})}).then(()=>{const el=document.getElementById("ip-local");if(el)el.value=""})}
+  else if(a==="ipadd"){const ip=((document.getElementById("ip-num")||{}).value||"").trim().replace(/\s+/g,"");const loc=((document.getElementById("ip-local")||{}).value||"").trim();
+    if(!/^[0-9a-f.:]+\*?$/i.test(ip)||ip.length<3){toast("Digite um IP válido, ex.: 189.45.12.30");return}
+    if((S.ipCfg&&S.ipCfg.lista||[]).some(x=>x.ip===ip)){toast("Esse IP já está na lista.");return}
+    salvarRede(c=>{c.lista.push({ip,local:loc||"Sem nome"})}).then(()=>{for(const id of ["ip-num","ip-local"]){const el=document.getElementById(id);if(el)el.value=""}})}
+  else if(a==="iprem"){const i=+t.dataset.k;const x=(S.ipCfg.lista||[])[i];if(!x)return;if(S.ipRem!==i){S.ipRem=i;render();toast("Clique de novo para remover "+(x.local||x.ip)+".");return}S.ipRem=null;salvarRede(c=>{c.lista=c.lista.filter(y=>y.ip!==x.ip)})}
   else if(a==="admtab"){S.admTab=t.dataset.v;render();window.scrollTo(0,0)}
   else if(a==="respaplicar"){aplicarResp()}
   else if(a==="mktok"){incluirMkt()}
