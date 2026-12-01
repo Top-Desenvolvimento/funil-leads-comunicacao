@@ -196,7 +196,7 @@ const OPC = {
   canal:["Principal","Paralela","Site","Empresas","Google","YouTube","TikTok","Pinterest","Instagram","Facebook","WhatsApp (anúncios)","Orgânico","Indicação","Disparo","Outros"],
   cidade:["Caxias","Farroupilha","Flores da Cunha","Bento Gonçalves","Veranópolis","Encantado","Soledade","Fora da área","Outra cidade"],
   interesse:["Aparelho","Implante","Facetas","Clínico geral"],
-  situacao:["Em contato","Agendado","Presença","Faltoso","Cancelado","Perdeu interesse"],
+  situacao:["Em contato","Agendado","Reagendado","Presença","Faltoso","Cancelado","Perdeu interesse"],
   status:["Presença","Faltoso","Cancelado"]
 };
 // meta da Juliana: Principal, Paralela e mídias sociais (Facebook, Instagram, Site, TikTok, YouTube, Pinterest e WhatsApp dos anúncios / WhatsApp Juli)
@@ -230,7 +230,8 @@ function listaMeses(){const out=[];let [y,m]=PRIMEIRO_MES.split("-").map(Number)
 const MESES=listaMeses();
 const isLive=k=>k>ULTIMO_ARQUIVADO;
 const trimestre=k=>Math.ceil(+k.slice(5,7)/3);
-const sitClass=s=>({"Em contato":"p-contato","Agendado":"p-agendado","Presença":"p-presenca","Faltoso":"p-faltoso","Cancelado":"p-cancelado","Perdeu interesse":"p-perdeu"}[s]||"p-contato");
+const ehAgS=s=>s==="Agendado"||s==="Reagendado";
+const sitClass=s=>({"Em contato":"p-contato","Agendado":"p-agendado","Reagendado":"p-agendado","Presença":"p-presenca","Faltoso":"p-faltoso","Cancelado":"p-cancelado","Perdeu interesse":"p-perdeu"}[s]||"p-contato");
 
 /* ---------------- estado ---------------- */
 const S={resp:{},camp:{},view:"inicio",mes:MESES.includes(mesAtual)?mesAtual:MESES[MESES.length-1],hist:null,live:{},liveReady:{},adm:{},admReady:false,
@@ -254,7 +255,7 @@ const R={
   falt:l=>l.status==="Faltoso"||(!l.status&&l.situacao==="Faltoso"),
   canc:l=>l.status==="Cancelado"||(!l.status&&l.situacao==="Cancelado"),
   agend:l=>!!l.agendamento,
-  aguard:l=>l.situacao==="Agendado"&&!l.status,
+  aguard:l=>ehAgS(l.situacao)&&!l.status,
   emc:l=>l.situacao==="Em contato",
   perd:l=>l.situacao==="Perdeu interesse",
   fech:l=>l.fechou==="Sim",
@@ -265,8 +266,8 @@ function met(ls,mes){const fim=fimMes(mes),ini=mes+"-01";const m={leads:ls.lengt
   m.convAg=m.agend/m.leads;m.comp=m.pres/(m.pres+m.falt);m.convPres=m.pres/m.leads;return m}
 function alertas(l,dups){const a=[];if(dups.set.has(l.key))a.push(["a-dup","Duplicado: mesmo telefone ou COD de outro lead do mês"]);
   if(!l.data)a.push(["a-bad","Sem data de entrada"]);
-  if(l.situacao==="Agendado"&&!l.agendamento)a.push(["a-bad","Agendado sem data de consulta"]);
-  if(l.agendamento&&l.agendamento<hoje&&!l.status&&l.situacao==="Agendado")a.push(["a-warn","Consulta já passou: falta dar baixa"]);return a}
+  if(ehAgS(l.situacao)&&!l.agendamento)a.push(["a-bad",l.situacao+" sem data de consulta"]);
+  if(l.agendamento&&l.agendamento<hoje&&!l.status&&ehAgS(l.situacao))a.push(["a-warn","Consulta já passou: falta dar baixa"]);return a}
 // duplicidade no mês: mesmo telefone (8 últimos dígitos) ou mesmo COD. O 1º lançado fica normal; os outros ficam marcados.
 function dupsDe(ls){const set=new Set(),orig={},visto={},prim=new Set();
   const ord=ls.slice().sort((a,b)=>(a.data||"").localeCompare(b.data||"")||(a.criado||"").localeCompare(b.criado||"")||String(a.key).localeCompare(String(b.key)));
@@ -280,7 +281,7 @@ function acharPorTel(tel,excetoMes){const k=tel8(tel);if(!k)return [];const out=
 const notaAg=n=>n&&n.para==="Agendado"&&n.de!=="Agendado"&&n.u!=="robo"&&n.u!=="import";
 const quemAgendou=l=>{const n=(l.notas||[]).find(n=>notaAg(n)&&n.u);return n?n.u:(l.resp||null)};
 const mesConsulta=l=>(l.agendamento||l.data||"").slice(0,7)||l.mes;
-const AG_GRUPO=["Agendado","Presença","Faltoso","Cancelado"];
+const AG_GRUPO=["Agendado","Reagendado","Presença","Faltoso","Cancelado"];
 const noGrupoAg=l=>AG_GRUPO.includes(l.situacao);
 const resAg=l=>R.pres(l)?"Presença":R.falt(l)?"Faltoso":R.canc(l)?"Cancelado":"__aguard";
 function nomeEquipe(id){if(!id)return "";const n=S.names[id]||"";const f=semAc(n).split(/\s+/)[0];return EQUIPE.find(x=>semAc(x)===f)||n||""}
@@ -424,12 +425,12 @@ const PCOR={
   canal:{"Principal":"ceu","Paralela":"rosa","Site":"manteiga","Empresas":"pessego","Google":"agua","YouTube":"coral","TikTok":"cinza","Pinterest":"rosa","Instagram":"lavanda","Facebook":"ceu","WhatsApp (anúncios)":"menta","Orgânico":"menta","Indicação":"lilas","Disparo":"pessego","Outros":"cinza"},
   cidade:{"Caxias":"rosa","Farroupilha":"pessego","Flores da Cunha":"manteiga","Bento Gonçalves":"menta","Veranópolis":"lavanda","Encantado":"agua","Soledade":"ceu","Fora da área":"coral","Outra cidade":"cinza"},
   interesse:{"Aparelho":"ceu","Implante":"manteiga","Facetas":"menta","Clínico geral":"rosa"},
-  situacao:{"Em contato":"manteiga","Agendado":"menta","Presença":"agua","Faltoso":"rosa","Cancelado":"cinza","Perdeu interesse":"coral"},
+  situacao:{"Em contato":"manteiga","Agendado":"menta","Reagendado":"ceu","Presença":"agua","Faltoso":"rosa","Cancelado":"cinza","Perdeu interesse":"coral"},
   status:{"Presença":"menta","Faltoso":"rosa","Cancelado":"cinza"},
   fechou:{"Sim":"menta","Não":"manteiga"},
   agPor:{"Thainá":"lilas","Vinícius":"ceu","Samara":"rosa","Bernardo":"agua"},
   campanha:{"Campanha Profilaxia Presente":"menta","Campanha Reativação":"pessego"}};
-const POPC={canal:()=>OPC.canal,cidade:()=>OPC.cidade,interesse:()=>OPC.interesse,situacao:()=>["Em contato","Agendado","Perdeu interesse"],status:()=>OPC.status,fechou:()=>["Sim","Não"],agPor:()=>EQUIPE,campanha:()=>CAMPANHAS};
+const POPC={canal:()=>OPC.canal,cidade:()=>OPC.cidade,interesse:()=>OPC.interesse,situacao:()=>["Em contato","Agendado","Reagendado","Perdeu interesse"],status:()=>OPC.status,fechou:()=>["Sim","Não"],agPor:()=>EQUIPE,campanha:()=>CAMPANHAS};
 const ROT={canal:"Canal",cidade:"Cidade",interesse:"Interesse",situacao:"Situação",status:"Status",fechou:"Fechou",agPor:"Responsável",campanha:"Campanha"};
 const corDe=(c,v)=>PAST[(PCOR[c]||{})[v]]||null;
 const pstyle=(c,v)=>{const k=corDe(c,v);return k?`background:${k[0]};color:${k[1]}`:""};
@@ -454,10 +455,10 @@ async function escolherPP(m,v){const c=m.dataset.c,key=m.dataset.k;fecharPP();
   const l=acharLead(key);if(!l||!l.live||!podeEscrever()||riscoDe(l))return;
   const antes=l[c]||"";if(antes===v)return;const up={[c]:v};
   if(c==="status"&&v&&!noGrupoAg(l))up.situacao="Agendado";
-  if(c==="situacao"&&v!=="Agendado"&&l.status)up.status="";
+  if(c==="situacao"&&!ehAgS(v)&&l.status)up.status="";
   const t=new Date().toISOString();const para=up.situacao||(c==="situacao"?v:l.situacao)||"";
   up.notas=[...l.notas,{u:S.me||"",t,de:l.situacao||"",para,st:c==="status"?v:"",txt:`${ROT[c]}: ${antes||"–"} → ${v||"–"}`}].slice(-60);up.atualizado=t;up.atualizadoPor=S.me||"";
-  try{await serial(l.key,()=>S.db.doc("m/"+l.mes+"/leads/"+l.id).update(up));if(c==="situacao"&&v==="Agendado"&&!l.agendamento)toast("Agendado: abra o lead e preencha a data da consulta.")}catch(e){tratarErro(e)}}
+  try{await serial(l.key,()=>S.db.doc("m/"+l.mes+"/leads/"+l.id).update(up));if(c==="situacao"&&ehAgS(v)&&!l.agendamento)toast(v+": abra o lead e preencha a data da consulta.")}catch(e){tratarErro(e)}}
 const podeEscrever=()=>!!S.db&&S.canWrite!==false&&!S.readOnlyForced;
 function toast(msg){const t=document.createElement("div");t.className="toast";t.textContent=msg;document.body.appendChild(t);setTimeout(()=>t.remove(),2600)}
 const filas={};function serial(key,fn){const p=(filas[key]||Promise.resolve()).then(fn,fn);filas[key]=p.catch(()=>{});return p}
@@ -592,7 +593,7 @@ function novoLeadForm(){return `<div class="card card-novo"><h2>Novo lead <small
    <label class="f" for="n-canal">Canal<select id="n-canal" required>${opts(OPC.canal,"","Escolha")}</select></label>
    <label class="f" for="n-cidade">Cidade<select id="n-cidade">${opts(OPC.cidade,"","Escolha")}</select></label>
    <label class="f" for="n-interesse">Interesse<select id="n-interesse">${opts(OPC.interesse,"","Escolha")}</select></label>
-   <label class="f" for="n-sit">Situação<select id="n-sit">${opts(["Em contato","Agendado","Perdeu interesse"],"Em contato")}</select></label>
+   <label class="f" for="n-sit">Situação<select id="n-sit">${opts(["Em contato","Agendado","Reagendado","Perdeu interesse"],"Em contato")}</select></label>
    <label class="f" for="n-ag">Consulta (se agendou)<input type="date" id="n-ag"></label>
    <label class="f" for="n-cod">COD paciente<input id="n-cod"></label>
    <label class="f" for="n-agp">Agendado por<select id="n-agp">${opts(EQUIPE,meuNome(),"–")}</select></label>
@@ -634,7 +635,7 @@ function renderDrawer(){const root=document.getElementById("drawer-root");const 
     <label class="f" for="d-obs">Observação fixa<input id="d-obs" data-a="dset" data-k="obs" value="${esc(d.obs)}"${dis}></label>
    </div>
    ${ed?`<label class="f" for="d-nota">Nova anotação (fica no histórico com seu nome)<textarea id="d-nota" data-a="dset" data-k="nota" placeholder="Ex.: liguei, pediu retorno na segunda">${esc(d.nota)}</textarea></label>`:""}
-   ${d.situacao==="Agendado"&&!d.agendamento?`<div class="banner bad">Situação Agendado: preencha a data da consulta.</div>`:""}
+   ${ehAgS(d.situacao)&&!d.agendamento?`<div class="banner bad">Situação ${esc(d.situacao)}: preencha a data da consulta.</div>`:""}
    <div><div class="small muted" style="margin-bottom:8px;font-weight:600">Histórico</div>
     ${l.notas.length?`<div class="timeline">${l.notas.slice().reverse().map(n=>`<div><b>${esc(nome(n.u))}</b> <span class="muted small">${esc(new Date(n.t).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"}))}</span><br>${n.de!==n.para&&n.para?`<span class="small">${esc(n.de||"–")} → <b>${esc(n.para)}</b></span><br>`:""}${n.st?`<span class="small">Status: ${esc(n.st)}</span><br>`:""}${n.txt?esc(n.txt):""}</div>`).join("")}</div>`:`<div class="small muted">Sem anotações ainda.</div>`}
    </div>
@@ -645,7 +646,7 @@ function renderDrawer(){const root=document.getElementById("drawer-root");const 
   if(keep){const el=document.getElementById(keep);if(el)el.focus()}
 }
 async function salvarLead(){const l=acharLead(S.sel.key);if(!l||!l.live)return;const d=S.sel.draft;
-  if(d.situacao==="Agendado"&&!d.agendamento){toast("Preencha a data da consulta.");return}
+  if(ehAgS(d.situacao)&&!d.agendamento){toast("Preencha a data da consulta.");return}
   const campos=["situacao","status","agendamento","cod","obs","fechou","cidade","interesse","canal","agPor","campanha"];
   const mud={};for(const c of campos)if((d[c]||"")!==(l[c]||""))mud[c]=d[c]||"";
   const nota=(d.nota||"").trim();
@@ -669,7 +670,7 @@ async function salvarNovo(ev){ev.preventDefault();const g=id=>document.getElemen
   const data=g("n-data"),contato=g("n-contato"),msg=document.getElementById("n-msg");
   if(!data||!contato||!g("n-canal")){msg.textContent="Preencha data, contato e canal.";return}
   const mes=data.slice(0,7);if(!isLive(mes)){msg.textContent="Essa data é de um mês arquivado. Use uma data a partir de novembro/2026.";return}
-  const sit=g("n-sit"),ag=g("n-ag");if(sit==="Agendado"&&!ag){msg.textContent="Agendado: preencha a data da consulta.";return}
+  const sit=g("n-sit"),ag=g("n-ag");if(ehAgS(sit)&&!ag){msg.textContent=sit+": preencha a data da consulta.";return}
   const ja=leadsDo(mes).find(l=>!riscoDe(l)&&tel8(l.contato)===tel8(contato));
   const ant=acharPorTel(contato,mes);const mesesAnt=[...new Set(ant.map(l=>l.mes))].sort();
   const t=new Date().toISOString();
@@ -823,10 +824,10 @@ const CANAL_PLAN=v=>{const n=semAc(v).toLowerCase();if(!n)return "Orgânico";if(
 const CIDADE_PLAN=v=>{const n=semAc(v).toLowerCase();if(!n)return "";for(const c of OPC.cidade)if(semAc(c).toLowerCase().startsWith(n)||n.startsWith(semAc(c).toLowerCase()))return c;return "Outra cidade"};
 const INTER_PLAN=v=>{const n=semAc(v).toLowerCase();return n.startsWith("orto")?"Aparelho":n.startsWith("impl")?"Implante":n.startsWith("facet")?"Facetas":"Clínico geral"};
 function leadDaPlanilha(x,mes){const st=["Presença","Faltoso","Cancelado"].find(s=>semAc(s).toLowerCase()===semAc(x.status).toLowerCase())||"";
-  const sn=semAc(x.sit).toLowerCase();const sit=sn.startsWith("perdeu")?"Perdeu interesse":sn.startsWith("em contato")?"Em contato":"Agendado";
+  const sn=semAc(x.sit).toLowerCase();const sit=sn.startsWith("perdeu")?"Perdeu interesse":sn.startsWith("em contato")?"Em contato":sn.startsWith("reagend")?"Reagendado":"Agendado";
   const dentro=x.data&&x.data.slice(0,7)===mes;const data=dentro?x.data:(mes+"-01");
   const obs=["Importado da planilha de metas ("+x.aba+")",x.via&&CANAL_PLAN(x.via)!==x.via?"via "+x.via:"",x.esp?"especialidade "+x.esp:"",!dentro&&x.data?"entrada original "+fmtData(x.data):""].filter(Boolean).join(" · ");
-  return {canal:CANAL_PLAN(x.via),data,contato:x.telBruto,cidade:CIDADE_PLAN(x.cidade),interesse:INTER_PLAN(x.esp),situacao:sit,status:sit==="Agendado"?st:"",
+  return {canal:CANAL_PLAN(x.via),data,contato:x.telBruto,cidade:CIDADE_PLAN(x.cidade),interesse:INTER_PLAN(x.esp),situacao:sit,status:ehAgS(sit)?st:"",
     cod:x.cod,obs,agendamento:x.ag&&x.ag.slice(0,4)==="2026"?x.ag:"",fechou:"",fonte:x.via||"",agPor:x.nome,campanha:x.nome==="Bernardo"?campDaEsp(x.esp):""}}
 function lerAbasMetas(wb){const out=[];
   for(const t of wb.SheetNames){const nome=abaParaNome(t);if(!nome)continue;
@@ -984,24 +985,24 @@ function lerLeadsMkt(wb,mes){const aba=abaDoMes(wb,mes);if(!aba)return {aba:null
   for(const r of rows.slice(hi+1)){const contato=v(r,iCt);const data=dataMkt(r[iD]);if(!contato&&!data)continue;if(!data)continue;
     let ag=iA>=0?dataMkt(r[iA]):"";
     if(ag&&ag<data){const [y,m,d]=ag.split("-");if(+d<=12){const sw=`${y}-${d}-${m}`;if(sw>=data){ag=sw;trocadas++}}}
-    const sn=semAc(v(r,iS)).toLowerCase();const sit=sn.startsWith("agend")||sn.startsWith("reagend")?"Agendado":sn.startsWith("perdeu")?"Perdeu interesse":sn.startsWith("em contato")?"Em contato":(sn?OPC.situacao.find(x=>semAc(x).toLowerCase()===sn)||"Em contato":"Em contato");
+    const sn=semAc(v(r,iS)).toLowerCase();const sit=sn.startsWith("reagend")?"Reagendado":sn.startsWith("agend")?"Agendado":sn.startsWith("perdeu")?"Perdeu interesse":sn.startsWith("em contato")?"Em contato":(sn?OPC.situacao.find(x=>semAc(x).toLowerCase()===sn)||"Em contato":"Em contato");
     const st=["Presença","Faltoso","Cancelado"].find(x=>semAc(x).toLowerCase()===semAc(v(r,iSt)).toLowerCase())||"";
     const co=v(r,iCo);const mc=co.match(/^\s*(\d{2,7})\b\s*[|\/·-]?\s*(.*)$/);const cod=mc?mc[1]:"";const obs=mc?mc[2]:co;
     const fe=semAc(v(r,iFe)).toLowerCase();
-    out.push({data,contato,canal:CANAL_MKT(v(r,iF)),fonte:v(r,iF),cidade:CIDADE_MKT(v(r,iCi)),interesse:INTER_MKT(v(r,iI)),situacao:sit,status:sit==="Agendado"?st:"",cod,obs,agendamento:ag,
+    out.push({data,contato,canal:CANAL_MKT(v(r,iF)),fonte:v(r,iF),cidade:CIDADE_MKT(v(r,iCi)),interesse:INTER_MKT(v(r,iI)),situacao:sit,status:ehAgS(sit)?st:"",cod,obs,agendamento:ag,
       fechou:fe.startsWith("sim")?"Sim":fe.startsWith("nao")?"Não":"",agPor:RESP_MAP(v(r,iR)),respBruto:v(r,iR)})}
   return {aba,linhas:out,trocadas}}
 function prepararMkt(lido,mes){const ja=new Map(leadsDo(mes).filter(l=>l.live&&!riscoDe(l)).map(l=>[tel8(l.contato)+"|"+l.data+"|"+(l.cod||""),l]));
   const novos=[],existentes=[],atual=[];const cAt={};
   for(const x of lido.linhas){const k=tel8(x.contato)+"|"+x.data+"|"+(x.cod||"");const L=ja.get(k);if(!L){novos.push(x);continue}existentes.push(x);
     const up={};if(x.status&&x.status!==L.status){up.status=x.status;cAt["status "+x.status]=(cAt["status "+x.status]||0)+1}
-    if(x.situacao==="Agendado"&&L.situacao!=="Agendado"&&!["Presença","Faltoso","Cancelado"].includes(L.situacao)){up.situacao="Agendado";cAt["passa a Agendado"]=(cAt["passa a Agendado"]||0)+1}
-    if(x.agendamento&&!L.agendamento){up.agendamento=x.agendamento;cAt["data da consulta"]=(cAt["data da consulta"]||0)+1}
+    if(ehAgS(x.situacao)&&x.situacao!==L.situacao&&!(x.situacao==="Agendado"&&L.situacao==="Reagendado")&&!["Presença","Faltoso","Cancelado"].includes(L.situacao)){up.situacao=x.situacao;cAt["passa a "+x.situacao]=(cAt["passa a "+x.situacao]||0)+1}
+    if(x.agendamento&&(!L.agendamento||(x.situacao==="Reagendado"&&x.agendamento!==L.agendamento&&!L.status))){up.agendamento=x.agendamento;cAt[L.agendamento?"nova data (reagendado)":"data da consulta"]=(cAt[L.agendamento?"nova data (reagendado)":"data da consulta"]||0)+1}
     if(x.agPor&&!L.agPor){up.agPor=x.agPor;cAt["responsável"]=(cAt["responsável"]||0)+1}
     if(Object.keys(up).length)atual.push({l:L,up})}
   const cont=(arr,f)=>arr.reduce((o,x)=>{const k=f(x)||"(vazio)";o[k]=(o[k]||0)+1;return o},{});
   const ant=novos.map(x=>acharPorTel(x.contato,mes)).filter(a=>a.length).length;
-  return {mes,aba:lido.aba,novos,existentes:existentes.length,atual,cAt,trocadas:lido.trocadas||0,porResp:cont(novos.filter(x=>x.situacao==="Agendado"),x=>x.agPor),porSit:cont(novos,x=>x.situacao),porStatus:cont(novos.filter(x=>x.status),x=>x.status),ant}}
+  return {mes,aba:lido.aba,novos,existentes:existentes.length,atual,cAt,trocadas:lido.trocadas||0,porResp:cont(novos.filter(x=>ehAgS(x.situacao)),x=>x.agPor),porSit:cont(novos,x=>x.situacao),porStatus:cont(novos.filter(x=>x.status),x=>x.status),ant}}
 async function lerArquivoMkt(file){if(!S.isAdm)return;const mes=S.mes;if(!isLive(mes)){toast("Escolha um mês aberto (a partir de novembro/2026) no campo Mês.");return}
   try{await carregar(LIB.xlsx);const wb=XLSX.read(await file.arrayBuffer(),{type:"array"});const lido=lerLeadsMkt(wb,mes);
     if(!lido.aba){toast(`Não achei a aba "${nomeMes(mes)}" nessa planilha.`);return}if(!lido.linhas.length){toast(`A aba "${lido.aba}" não tem leads com data e contato.`);return}
@@ -1226,7 +1227,7 @@ function vInicio(){const mesH=mesAtual,ano=mesH.slice(0,4);
   const entraram=doMes.filter(l=>l.data===hoje);const entAg=entraram.filter(R.agend).length;
   const consultas=[];for(const k of MESES)if(k<=mesH)for(const l of ativos(k))if(l.agendamento===hoje)consultas.push(l);
   const cP=consultas.filter(R.pres).length,cF=consultas.filter(R.falt).length,cC=consultas.filter(R.canc).length,cS=consultas.length-cP-cF-cC;
-  const atras=[];for(const k of MESES)if(k<=mesH&&isLive(k))for(const l of ativos(k))if(l.agendamento&&l.agendamento<hoje&&l.situacao==="Agendado"&&!l.status)atras.push(l);
+  const atras=[];for(const k of MESES)if(k<=mesH&&isLive(k))for(const l of ativos(k))if(l.agendamento&&l.agendamento<hoje&&ehAgS(l.situacao)&&!l.status)atras.push(l);
   let h=`<div class="card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><div><h2 style="margin:0;font-size:18px">Resumo de ${new Date(hoje+"T12:00").toLocaleDateString("pt-BR",{weekday:"long",day:"numeric",month:"long"})}</h2>
    <div class="small muted">Números de todos os canais e cidades. Lançamentos riscados (que voltaram em outro mês) não contam.</div></div>
    <a class="btn" href="#lancamentos">Ir para os lançamentos</a></div><div class="home">`;
@@ -1446,7 +1447,7 @@ document.addEventListener("click",e=>{const t=e.target.closest("[data-a]");
   else if(a==="mais"){S.f.lim+=300;render()}
   else if(a==="abrir"){S.sel={key:t.dataset.k};renderDrawer();const d=document.querySelector("#drawer .stepper button");if(d)d.focus()}
   else if(a==="fechar"){S.sel=null;document.getElementById("drawer-root").innerHTML=""}
-  else if(a==="dsit"){S.sel.draft.situacao=t.dataset.v;if(t.dataset.v==="Agendado"&&!S.sel.draft.agPor)S.sel.draft.agPor=meuNome();if(["Presença","Faltoso","Cancelado"].includes(t.dataset.v)&&S.sel.draft.agendamento)S.sel.draft.status=t.dataset.v;renderDrawer()}
+  else if(a==="dsit"){S.sel.draft.situacao=t.dataset.v;if(ehAgS(t.dataset.v)&&!S.sel.draft.agPor)S.sel.draft.agPor=meuNome();if(["Presença","Faltoso","Cancelado"].includes(t.dataset.v)&&S.sel.draft.agendamento)S.sel.draft.status=t.dataset.v;renderDrawer()}
   else if(a==="salvar")salvarLead();
   else if(a==="excluir")excluirLead();
   else if(a==="importar")importarNovembro();
@@ -1572,7 +1573,7 @@ function vChaveRobo(){return `<div class="row" style="margin-top:14px;padding-to
 window.__robo={
   pendentes(ate){ate=ate||hoje;if(!S.isAdm)throw new Error("Só a gerência pode usar o robô.");
     const out=[];for(const k of MESES)if(isLive(k))for(const l of ativos(k))
-      if(l.situacao==="Agendado"&&!l.status&&l.agendamento&&l.agendamento<=ate)
+      if(ehAgS(l.situacao)&&!l.status&&l.agendamento&&l.agendamento<=ate)
         out.push({mes:k,id:l.id,cod:l.cod,contato:l.contato,agendamento:l.agendamento,cidade:l.cidade,interesse:l.interesse,agPor:agendadorNome(l)||""});
     return out.sort((a,b)=>a.agendamento<b.agendamento?-1:1)},
   async aplicar(lista){if(!S.isAdm)throw new Error("Só a gerência pode usar o robô.");
@@ -1583,7 +1584,7 @@ window.__robo={
         if(!snap.exists){res.pulados.push({id:it.id,motivo:"lead não encontrado"});continue}
         const x=snap.data()||{};
         if(x.status){res.pulados.push({id:it.id,motivo:"já tinha status ("+x.status+")"});continue}
-        if(x.situacao!=="Agendado"){res.pulados.push({id:it.id,motivo:"situação mudou ("+x.situacao+")"});continue}
+        if(!ehAgS(x.situacao)){res.pulados.push({id:it.id,motivo:"situação mudou ("+x.situacao+")"});continue}
         const t=new Date().toISOString();
         const n={u:S.me||"",t,de:"Agendado",para:"Agendado",st:it.status,txt:"Robô de conferência: conferido no sistema da clínica"+(it.obs?" · "+String(it.obs).slice(0,200):"")};
         await serial(it.mes+"/"+it.id,()=>ref.update({status:it.status,notas:[...(Array.isArray(x.notas)?x.notas:[]),n].slice(-60),atualizado:t,atualizadoPor:S.me||"",conferidoRobo:t}));
