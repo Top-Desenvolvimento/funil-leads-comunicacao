@@ -7,7 +7,7 @@ Para cada unidade:
      do 1º dia do mês anterior até hoje.
   3. Lê o código do paciente (número entre parênteses) de cada consulta concluída.
 Depois, no Funil (Firebase):
-  4. Procura leads "Agendado" sem status, da mesma cidade, com a consulta até hoje.
+  4. Procura leads "Agendado" ou "Reagendado" sem status, da mesma cidade, com a consulta até hoje.
   5. Se o COD do lead aparece entre as avaliações concluídas (em data igual ou posterior
      à entrada do lead), grava Status = "Presença".
 
@@ -308,7 +308,7 @@ def main():
     res = {k: {"pendentes": 0, "presencas": 0, "faltas": 0, "pulados": 0} for k in unidades}
     sem_cidade = 0
     for mes in meses_live(hoje):
-        for snap in db.collection(f"m/{mes}/leads").where("situacao", "==", "Agendado").stream():
+        for snap in db.collection(f"m/{mes}/leads").where("situacao", "in", ["Agendado", "Reagendado"]).stream():
             lead = snap.to_dict() or {}
             if lead.get("status") or not lead.get("agendamento") or lead["agendamento"] > hoje_iso:
                 continue
@@ -341,10 +341,11 @@ def main():
             @firestore.transactional
             def gravar(tr):
                 atual = ref.get(transaction=tr).to_dict() or {}
-                if atual.get("status") or atual.get("situacao") != "Agendado":
+                if atual.get("status") or atual.get("situacao") not in ("Agendado", "Reagendado"):
                     return False
                 notas = atual.get("notas") if isinstance(atual.get("notas"), list) else []
-                n = {"u": "robo", "t": t, "de": "Agendado", "para": "Agendado", "st": novo_status, "txt": txt}
+                sit = atual.get("situacao")
+                n = {"u": "robo", "t": t, "de": sit, "para": sit, "st": novo_status, "txt": txt}
                 tr.update(ref, {"status": novo_status, "notas": (notas + [n])[-60:], "atualizado": t,
                                 "atualizadoPor": "robo", "conferidoRobo": t})
                 return True
