@@ -210,7 +210,7 @@ const META={presenca:5,limpeza:5,proc:1,juli:2,limpezaMin:219};
 const tel8=s=>{const d=String(s||"").replace(/\D/g,"");return d.length>=8?d.slice(-8):""};
 const EQUIPE=["Thainá","Vinícius","Samara","Bernardo"];
 // quem recebe meta por agendamento (a Thainá agenda para o Vinícius e a Samara: a meta é deles)
-const SEM_META=["Thainá","Bernardo"];const MKT="Juliana";
+const SEM_META=["Thainá"];const MKT="Juliana";
 const semAc=x=>String(x||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
 const MES_NOME=["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
 const ULTIMO_ARQUIVADO="2026-10";      // meses até aqui vêm do histórico (somente leitura)
@@ -922,7 +922,7 @@ async function limparDupImport(mes){if(!S.isAdm)return;const acoes=planoLimpeza(
 /* ---- zerar os leads de um mês (só a dona) ---- */
 
 
-/* ---- campanhas do Bernardo (ele não ganha por lead: escolhe a campanha) ---- */
+/* ---- campanhas do Bernardo (ganha por presença, como a equipe; cada lead dele leva a campanha) ---- */
 const campanhaDe=l=>l.live?(l.campanha||""):((S.camp[l.mes]||{})[l.key]||"");
 const campDaEsp=e=>{const n=semAc(e);return n.includes("reativ")?"Campanha Reativação":n.includes("profilax")?"Campanha Profilaxia Presente":""};
 async function definirCampanha(key,v){const l=acharLead(key);if(!l)return;const antes=campanhaDe(l);if(antes===v)return;const t=new Date().toISOString();
@@ -1197,7 +1197,7 @@ function frase(tipo,f,nome){const l=FRASES[tipo];let h=0;for(const ch of (nome+h
 function diasUteisRestantes(){let n=0;const d=new Date(hoje+"T12:00");const m=d.getMonth();for(let x=new Date(d);x.getMonth()===m;x.setDate(x.getDate()+1)){const w=x.getDay();if(w!==0&&w!==6)n++}return n}
 function vMetasHoje(){const ini=mesAtual+"-01";
   const cs=marcarRepetidos(presencasPeriodo(ini,hoje).sort((a,b)=>(a.agendamento||"").localeCompare(b.agendamento||"")).map(l=>[l,{}])).filter(([,c])=>!c.dup).map(([l])=>l);
-  const quem=EQUIPE.filter(n=>!SEM_META.includes(n));const du=diasUteisRestantes();
+  const quem=EQUIPE.filter(n=>!SEM_META.includes(n)&&n!=="Bernardo");const du=diasUteisRestantes();
   const linhas=quem.map(n=>{const ps=cs.filter(l=>agendadorNome(l)===n);const tot=ps.length,hj=ps.filter(l=>l.agendamento===hoje).length;
     const prox=METAS_PRES.find(m=>tot<m);const idx=prox?METAS_PRES.indexOf(prox):3;const f=prox?prox-tot:0;
     const tipo=!prox?"fim":tot===0?"inicio":["rumo1","rumo2","rumo3"][idx];
@@ -1343,8 +1343,7 @@ function vFiltroMetas(K,ini,fim,rot,col,cs){const f=S.mf||{},p=f.p||"mes";
    ${p==="custom"?`<label class="f" for="mf-de">De<input type="date" id="mf-de" data-a="mfde" value="${esc(ini)}"></label><label class="f" for="mf-ate">Até<input type="date" id="mf-ate" data-a="mfate" value="${esc(fim)}"></label>`:""}
    ${col||p!=="mes"?`<button class="btn" data-a="mflimpar">Limpar filtro</button>`:""}</div>`;
   if(col){const t=cs.reduce((a,[,c])=>({pres:a.pres+1,limp:a.limp+(c.limp?1:0),proc:a.proc+c.proc,total:a.total+c.total,verif:a.verif+(c.verificar?1:0)}),{pres:0,limp:0,proc:0,total:0,verif:0});
-    h+=col==="Bernardo"?`<div class="banner info" style="margin-top:14px"><b>O Bernardo não ganha por lead:</b> ${NUM.format(t.pres)} presença${t.pres===1?"":"s"} no período. Os resultados dele por campanha estão no cartão <b>Campanhas do Bernardo</b>, logo abaixo.</div>`
-      :SEM_META.includes(col)?`<div class="banner warn" style="margin-top:14px"><b>${esc(col)} não recebe meta por agendamento</b>: ${NUM.format(t.pres)} presença${t.pres===1?"":"s"} no período. Na tabela abaixo, troque o responsável de cada uma para quem recebe a meta (Vinícius ou Samara).</div>`
+    h+=SEM_META.includes(col)?`<div class="banner warn" style="margin-top:14px"><b>${esc(col)} não recebe meta por agendamento</b>: ${NUM.format(t.pres)} presença${t.pres===1?"":"s"} no período. Na tabela abaixo, troque o responsável de cada uma para quem recebe a meta (Vinícius ou Samara).</div>`
       :col==="Juliana"
       ?`<div class="kpis" style="margin-top:14px">${kpi("Presenças de mídia",NUM.format(t.pres),esc(rot),"var(--accent)")}${kpi("Meta da Juliana",reais(t.pres*META.juli),"R$ "+META.juli+" × presenças","var(--ok)")}</div>`
       :`<div class="kpis" style="margin-top:14px">${kpi("Presenças",NUM.format(t.pres),reais(t.pres*META.presenca),"var(--info)")}${kpi("Limpezas",NUM.format(t.limp),reais(t.limp*META.limpeza)+(t.verif?" · "+t.verif+" a verificar":""),"var(--accent)")}${kpi("Proced. pagos",NUM.format(t.proc),reais(t.proc*META.proc),"var(--muted)")}${kpi("Meta de "+col,reais(t.total),esc(rot),"var(--ok)")}</div>`}
@@ -1359,7 +1358,7 @@ function vMetas(K){const [ini,fim,rot]=periodoMetas(K);for(const m of MESES)if(i
   const verif=contam.filter(([,c])=>c.verificar).length;
   const tot=Object.values(por).filter(v=>!v.sm).reduce((a,b)=>({pres:a.pres+b.pres,limp:a.limp+b.limp,proc:a.proc+b.proc,total:a.total+b.total}),{pres:0,limp:0,proc:0,total:0});
   const z=(v,x)=>v.sm?'<span class="muted">–</span>':x;
-  const linhas=Object.entries(por).sort((a,b)=>(a[1].sm-b[1].sm)||b[1].total-a[1].total).map(([id,v])=>[id==="__sem"?'<span class="muted">Sem responsável</span>':esc(id)+(v.sm?(id==="Bernardo"?' <span class="tag info" title="O Bernardo não ganha por lead: os resultados dele estão em Campanhas do Bernardo">campanhas</span>':' <span class="tag warn" title="A Thainá agenda para o Vinícius e a Samara: troque o responsável dessas presenças para quem recebe a meta">sem meta · trocar responsável</span>'):""),NUM.format(v.pres),z(v,reais(v.pres*META.presenca)),NUM.format(v.limp),z(v,reais(v.limp*META.limpeza)),NUM.format(v.proc),z(v,reais(v.proc*META.proc)),`<b>${z(v,reais(v.total))}</b>`,v.verif&&!v.sm?`<span class="tag">${v.verif} a verificar</span>`:""]);
+  const linhas=Object.entries(por).sort((a,b)=>(a[1].sm-b[1].sm)||b[1].total-a[1].total).map(([id,v])=>[id==="__sem"?'<span class="muted">Sem responsável</span>':esc(id)+(id==="Bernardo"?' <span class="tag info" title="Presenças das campanhas do Bernardo: detalhe no cartão Campanhas do Bernardo">campanhas</span>':"")+(v.sm?(' <span class="tag warn" title="A Thainá agenda para o Vinícius e a Samara: troque o responsável dessas presenças para quem recebe a meta">sem meta · trocar responsável</span>'):""),NUM.format(v.pres),z(v,reais(v.pres*META.presenca)),NUM.format(v.limp),z(v,reais(v.limp*META.limpeza)),NUM.format(v.proc),z(v,reais(v.proc*META.proc)),`<b>${z(v,reais(v.total))}</b>`,v.verif&&!v.sm?`<span class="tag">${v.verif} a verificar</span>`:""]);
   const juli=contam.filter(([,c])=>c.midia);const porCanal={};for(const [l] of juli){const k=l.canal==="Outros"&&l.fonte?l.fonte:l.canal;porCanal[k]=(porCanal[k]||0)+1}
   let h=vFiltroMetas(K,ini,fim,rot,col,contam);
   if(nDup)h+=`<div class="banner warn">${NUM.format(nDup)} presença${nDup>1?"s":""} de paciente repetido (mesmo telefone ou COD) no período ${nDup>1?"não contam":"não conta"} na meta. Na tabela de conferência ${nDup>1?"elas aparecem":"ela aparece"} com a etiqueta <b>repetido</b>.</div>`;
@@ -1368,11 +1367,11 @@ function vMetas(K){const [ini,fim,rot]=periodoMetas(K);for(const m of MESES)if(i
    ${linhas.length?tabela(["Colaborador (quem agendou)","Presenças","R$ presenças","Limpezas","R$ limpezas","Proced. pagos","R$ proced.","Total da meta",""],linhas,["TOTAL",NUM.format(tot.pres),reais(tot.pres*META.presenca),NUM.format(tot.limp),reais(tot.limp*META.limpeza),NUM.format(tot.proc),reais(tot.proc*META.proc),`<b>${reais(tot.total)}</b>`,""]):`<div class="empty">Nenhuma presença com consulta em ${esc(rot)}${col?" para "+esc(col):""}.</div>`}
    ${linhas.length?`<div class="row" style="margin-top:10px"><button class="btn" data-a="copiarmetas">Copiar relatório de metas</button><span class="small muted">Cole no Excel, Sheets ou WhatsApp.</span></div>`:""}
   </div>`;
-  if(!col||col==="Bernardo"){const g={};const add=c=>g[c]=g[c]||{ag:0,pres:0,falt:0,canc:0};
-    for(const m of MESES)for(const l of ativos(m)){if(agendadorNome(l)!=="Bernardo")continue;const d=l.agendamento||"";if(!d||d<ini||d>fim)continue;const x=add(campanhaDe(l)||"Sem campanha");x.ag++;if(R.pres(l))x.pres++;else if(R.falt(l))x.falt++;else if(R.canc(l))x.canc++}
+  if(!col||col==="Bernardo"){const g={};const add=c=>g[c]=g[c]||{ag:0,pres:0,falt:0,canc:0,rs:0};
+    for(const m of MESES)for(const l of ativos(m)){if(agendadorNome(l)!=="Bernardo")continue;const d=l.agendamento||"";if(!d||d<ini||d>fim)continue;const x=add(campanhaDe(l)||"Sem campanha");x.ag++;if(R.pres(l)){x.pres++;const c=calcMeta(l);x.rs+=c.total}else if(R.falt(l))x.falt++;else if(R.canc(l))x.canc++}
     const ks=[...CAMPANHAS,"Sem campanha"].filter(k=>g[k]);
-    h+=`<div class="card" style="border-left:4px solid #5DCAA5"><h2>Campanhas do Bernardo · ${esc(rot)} <small>ele não ganha por lead; acompanhamento por campanha (consultas no período)</small></h2>
-     ${ks.length?tabela(["Campanha","Consultas agendadas","Presenças","Faltas","Cancelados","Comparec."],ks.map(k=>[k==="Sem campanha"?`<span class="tag warn">sem campanha · definir em Lançamentos</span>`:pp("campanha",k,"",false),NUM.format(g[k].ag),NUM.format(g[k].pres),NUM.format(g[k].falt),NUM.format(g[k].canc),pct(g[k].pres/(g[k].pres+g[k].falt))])):`<div class="empty">Nenhuma consulta agendada pelo Bernardo no período.</div>`}</div>`}
+    h+=`<div class="card" style="border-left:4px solid #5DCAA5"><h2>Campanhas do Bernardo · ${esc(rot)} <small>recebe por presença, como a equipe (R$ ${META.presenca} por presença + limpeza e procedimentos) · consultas no período</small></h2>
+     ${ks.length?tabela(["Campanha","Consultas agendadas","Presenças","Faltas","Cancelados","Comparec.","Meta (R$)"],ks.map(k=>[k==="Sem campanha"?`<span class="tag warn">sem campanha · definir em Lançamentos</span>`:pp("campanha",k,"",false),NUM.format(g[k].ag),NUM.format(g[k].pres),NUM.format(g[k].falt),NUM.format(g[k].canc),pct(g[k].pres/(g[k].pres+g[k].falt)),reais(g[k].rs)])):`<div class="empty">Nenhuma consulta agendada pelo Bernardo no período.</div>`}</div>`}
   if(!col||col==="Juliana")h+=`<div class="card" style="border-left:4px solid var(--accent)"><h2>Meta da Juliana · marketing <small>R$ ${META.juli} por presença vinda das mídias (Principal, Paralela, Facebook, Instagram, Site, TikTok, YouTube, Pinterest e WhatsApp dos anúncios / WhatsApp Juli)</small></h2>
    <div class="kpis">${kpi("Presenças de mídia",NUM.format(juli.length),"de "+NUM.format(csAll.filter(([,c])=>!c.dup).length)+" presenças no período","var(--accent)")}${kpi("Meta da Juliana",reais(juli.length*META.juli),"R$ "+META.juli+" × presenças","var(--ok)")}</div>
    ${juli.length?`<div class="small muted" style="margin-top:10px">Por origem: ${Object.entries(porCanal).sort((a,b)=>b[1]-a[1]).map(([k,v])=>esc(k)+" "+v).join(" · ")}</div>`:""}</div>`;
