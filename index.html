@@ -314,6 +314,7 @@ async function boot(){
       db.collection("solic").onSnapshot(snap=>{S.solic=snap.docs.filter(d=>d.exists).map(d=>({sid:d.id,...d.data()}));pedirNomes();agendarRender()},()=>{});
       db.collection("pub").onSnapshot(snap=>{S.pub={};for(const d of snap.docs)if(d.exists)S.pub[d.id]=d.data();agendarSync();agendarRender()},()=>{});
       db.doc("rede/ips").onSnapshot(d=>{const v=(d.exists&&d.data())||{};S.ipCfg={ativo:!!v.ativo,lista:Array.isArray(v.lista)?v.lista:[]};agendarRender()},()=>{S.ipCfg={ativo:false,lista:[],semRegra:true};agendarRender()});
+      db.doc("rede/ferias").onSnapshot(d=>{S.ferias=(d.exists&&d.data())||{};agendarRender()},()=>{S.ferias={}});
       db.doc("cfg/acesso").onSnapshot(d=>{S.cfg=(d.exists&&d.data())||{gestores:[]};atualizarAdm();agendarRender()},()=>{});
       if(S.isOwner){db.doc("sys/migracao-2026-11").onSnapshot(d=>{S.migr=!!(d.exists&&d.data().feito);agendarRender()},()=>{})}}
   }catch(e){S.err="Não foi possível conectar ao banco de dados.";}
@@ -329,21 +330,41 @@ async function verificarIP(){const ip=await buscarIP();S.ipAtual=ip||"erro";S.ip
 function ipConfere(ip,regra){regra=String(regra||"").trim();if(!regra||!ip)return false;
   if(regra.endsWith("*"))regra=regra.slice(0,-1);
   return regra.endsWith(".")||regra.endsWith(":")?ip.startsWith(regra):ip===regra}
-// null = liberado; "verificando" | "erro" | "fora" = bloqueado
+const dataBR=d=>d?d.split("-").reverse().join("/"):"";
+const diaSeg=d=>{const x=new Date(d+"T12:00:00");x.setDate(x.getDate()+1);return x.toLocaleDateString("sv-SE")};
+function emFerias(){const f=S.ferias||{};if(!f.ativo||!f.ini||!f.fim)return false;const d=new Date().toLocaleDateString("sv-SE");return d>=f.ini&&d<=f.fim}
+// null = liberado; "ferias" | "verificando" | "erro" | "fora" = bloqueado
 function estadoIP(){if(S.isAdm||!S.db||!S.me)return null;
+  if(emFerias())return "ferias";
   if(!S.ipCfg)return "verificando";
   if(!S.ipCfg.ativo||!S.ipCfg.lista.length)return null;
   if(!S.ipAtual)return "verificando";if(S.ipAtual==="erro")return "erro";
   return S.ipCfg.lista.some(x=>ipConfere(S.ipAtual,x.ip))?null:"fora"}
 function vBloqIP(st){
+  if(st==="ferias"){const f=S.ferias;return `<div class="card lock"><div><h2>Sistema em férias</h2><p class="muted">${esc(f.msg||"Boas festas! O sistema está fora do ar durante o recesso.")}</p>
+   <p class="small muted">Fora do ar de <b>${dataBR(f.ini)}</b> até <b>${dataBR(f.fim)}</b>. Volta a funcionar em <b>${dataBR(diaSeg(f.fim))}</b>.</p>
+   <div class="row" style="justify-content:center;margin-top:12px"><button class="btn" data-a="ipsair">Sair</button></div></div></div>`}
   if(st==="verificando")return `<div class="card empty">Verificando o local de acesso…</div>`;
   const msg=st==="erro"?"Não consegui confirmar a internet deste computador. Confira a conexão e tente de novo.":"O sistema só pode ser usado na internet das unidades da Top Estética Bucal.";
   return `<div class="card lock"><div><h2>Acesso permitido só nas unidades</h2><p class="muted">${msg}</p>
    ${st==="fora"?`<p class="small muted">Internet deste computador: <b class="num">${esc(S.ipAtual)}</b>. Se você está na clínica, peça para a gerência liberar este local.</p>`:""}
    <div class="row" style="justify-content:center;margin-top:12px"><button class="btn" data-a="ipretry">Tentar de novo</button><button class="btn" data-a="ipsair">Sair</button></div></div></div>`}
 setInterval(()=>{if(S.me)verificarIP()},5*60*1000);
+setInterval(()=>{if(S.ferias&&S.ferias.ativo)agendarRender()},10*60*1000);
 window.addEventListener("focus",()=>{if(S.me&&(!S.ipEm||Date.now()-S.ipEm>60000))verificarIP()});
 window.addEventListener("online",()=>{if(S.me)verificarIP()});
+function vFerias(){const f=S.ferias||{};const ini=f.ini||"2026-12-24",fim=f.fim||"2027-01-04";const hj=new Date().toLocaleDateString("sv-SE");
+  const st=!f.ativo?"Desligado":(emFerias()?"Fora do ar agora":(hj<f.ini?"Agendado":"Período já passou"));
+  return `<div class="card"><h2>Férias / recesso <small>o sistema fica fora do ar para a equipe no período</small></h2>
+   <p class="small muted" style="margin-top:0">Comercial, estágio e marketing veem a tela "Sistema em férias" e não conseguem usar. Você, a Thainá e a Marina continuam entrando normalmente. O robô de presenças fica parado no período.</p>
+   <div class="row" style="align-items:flex-end">
+    <label class="f" for="fer-ini">Do dia<input type="date" id="fer-ini" value="${esc(ini)}"></label>
+    <label class="f" for="fer-fim">Até o dia (inclusive)<input type="date" id="fer-fim" value="${esc(fim)}"></label>
+    <label class="f" for="fer-msg" style="flex:1;min-width:240px">Mensagem para a equipe<input id="fer-msg" value="${esc(f.msg||"Boas festas! O sistema está fora do ar durante o recesso.")}"></label></div>
+   <div class="row" style="margin-top:12px;align-items:center;gap:12px"><button class="btn" data-a="fersalvar">${f.ativo?"Atualizar período":"Agendar férias"}</button>
+    ${f.ativo?`<button class="btn" data-a="ferdesl">Cancelar férias</button>`:""}
+    <span class="tag ${f.ativo?(emFerias()?"bad":"ok"):""}">${st}</span>
+    ${f.ativo?`<span class="small">${dataBR(f.ini)} a ${dataBR(f.fim)} · volta em ${dataBR(diaSeg(f.fim))}</span>`:""}</div></div>`}
 function vRede(){const c=S.ipCfg||{ativo:false,lista:[]};const lista=c.lista||[];
   const aqui=S.ipAtual&&S.ipAtual!=="erro"?S.ipAtual:"";const jaTem=aqui&&lista.some(x=>ipConfere(aqui,x.ip));
   let h=`<div class="card"><h2>Locais liberados <small>a equipe só entra pela internet destes locais</small></h2>`;
@@ -449,6 +470,7 @@ function render(){const m=document.getElementById("main");
   let h="";
   const bq=estadoIP();document.getElementById("tabs").style.visibility=bq?"hidden":"";
   if(bq){if(S.sel){S.sel=null;document.getElementById("drawer-root").innerHTML=""}fecharPP();m.innerHTML=vBloqIP(bq);return}
+  if(S.isAdm&&emFerias())h+=`<div class="banner warn">Sistema em férias para a equipe até ${dataBR(S.ferias.fim)}. Só a gerência está acessando.</div>`;
   if(S.err)h+=`<div class="banner bad">${esc(S.err)}</div>`;
   if(S.stale)h+=`<div class="banner warn">A conexão está lenta: os dados podem estar desatualizados.</div>`;
   if(S.view==="inicio")h+=vInicio();
@@ -744,13 +766,13 @@ function vAdm(){if(!S.isAdm)return `<div class="card lock"><div><h2>Área admini
   if(!S.admReady)return `<div class="card empty">Carregando dados administrativos…</div>`;
   const porMes={};const k0=S.mes;porMes[k0]=admMes(k0);
   const aba=S.admTab||"metas";const nSol=(S.solic||[]).filter(x=>x.status==="pendente").length;
-  const tabs=[["metas","Conferência de metas"],["presencas","Conferência de presenças"],["inclusoes","Inclusões e backups"],["exportar","Exportar"],["rede","Locais liberados"]];
+  const tabs=[["metas","Conferência de metas"],["presencas","Conferência de presenças"],["inclusoes","Inclusões e backups"],["exportar","Exportar"],["rede","Acesso e férias"]];
   let h=`<div class="card"><div class="row" style="justify-content:space-between;align-items:flex-end">
    <label class="f" for="am">Mês<select id="am" data-a="mes">${mesOpts(S.mes)}</select></label>
    <span class="small muted">Os números de custo e retorno estão na aba Funil.</span></div>
    <div class="subtabs" role="tablist">${tabs.map(([k,t])=>`<button role="tab" class="subtab" data-a="admtab" data-v="${k}" aria-selected="${aba===k}">${t}${k==="inclusoes"&&nSol?` <span class="tag warn">${nSol}</span>`:""}</button>`).join("")}</div></div>`;
   if(aba==="presencas"){h+=vRobo();return h}
-  if(aba==="rede"){h+=vRede();return h}
+  if(aba==="rede"){h+=vFerias()+vRede();return h}
   if(aba==="exportar"){h+=`<div class="card"><h2>Exportar ${esc(nomeMes(S.mes))} <small>leads com todas as informações e o resultado final do mês</small></h2>${barraExport(S.mes)}<div class="small muted" style="margin-top:8px">Para outro mês, troque o mês no campo acima.</div></div>`;return h}
   if(aba==="inclusoes"){h+=vSolic();
   {const k=S.mes,a=porMes[k]||admMes(k);
@@ -1431,6 +1453,11 @@ document.addEventListener("click",e=>{const t=e.target.closest("[data-a]");
   else if(a==="mflimpar"){S.mf={};render()}
   else if(a==="ipretry"){S.ipAtual=null;render();verificarIP()}
   else if(a==="ipsair"){const b=document.getElementById("fl-sair");if(b)b.click()}
+  else if(a==="fersalvar"){const g=id=>((document.getElementById(id)||{}).value||"").trim();const ini=g("fer-ini"),fim=g("fer-fim"),msg=g("fer-msg");
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(ini)||!/^\d{4}-\d{2}-\d{2}$/.test(fim)){toast("Preencha as duas datas.");return}
+    if(fim<ini){toast("A data final está antes da inicial.");return}
+    serial("ferias",()=>S.db.doc("rede/ferias").set({ativo:true,ini,fim,msg,em:new Date().toISOString(),por:S.me||""})).then(()=>toast("Férias agendadas: "+dataBR(ini)+" a "+dataBR(fim)+"."),tratarErro)}
+  else if(a==="ferdesl"){serial("ferias",()=>S.db.doc("rede/ferias").set({...(S.ferias||{}),ativo:false,em:new Date().toISOString(),por:S.me||""})).then(()=>toast("Férias canceladas."),tratarErro)}
   else if(a==="ipativo"){salvarRede(c=>{c.ativo=!c.ativo})}
   else if(a==="ipaddaqui"){const ip=S.ipAtual;const loc=((document.getElementById("ip-local")||{}).value||"").trim();salvarRede(c=>{c.lista.push({ip,local:loc||"Liberado pela gerência"})}).then(()=>{const el=document.getElementById("ip-local");if(el)el.value=""})}
   else if(a==="ipadd"){const ip=((document.getElementById("ip-num")||{}).value||"").trim().replace(/\s+/g,"");const loc=((document.getElementById("ip-local")||{}).value||"").trim();
@@ -1518,7 +1545,7 @@ function vRobo(){const r=S.robo||{},est=r.estado||"",simul=S.robo_simular!==fals
     <div class="row" style="gap:10px;align-items:center"><label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-a="robosim"${simul?" checked":""}> Só simular</label>
     <button class="btn pri" data-a="roborun"${ocupado&&!velho?" disabled":""}>${ocupado&&!velho?"Conferindo…":"Rodar conferência"}</button></div></div>
     ${st?`<div style="margin-top:8px">${st}</div>`:""}${tab}</div>`}
-async function rodarRobo(){if(!S.isAdm)return;const simular=S.robo_simular!==false;
+async function rodarRobo(){if(!S.isAdm)return;if(emFerias()){toast("Robô parado durante as férias ("+dataBR(S.ferias.ini)+" a "+dataBR(S.ferias.fim)+").");return}const simular=S.robo_simular!==false;
   let tok="";try{const d=await S.db.doc("segredo/robo").get();tok=(d.exists&&d.data().token)||""}catch(e){}
   if(!tok){toast(S.isOwner?"Cadastre a chave do GitHub no Administrativo (fim da página).":"A chave do GitHub ainda não foi cadastrada. Avise a Nicele.");return}
   const b=document.querySelector('[data-a="roborun"]');if(b)b.disabled=true;
