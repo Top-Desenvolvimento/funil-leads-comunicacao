@@ -1,4 +1,3 @@
-
 /* Camada de compatibilidade: faz o app rodar fora do Claude, usando Firebase (login Google + Firestore).
    O app chama window.claude.use("db" | "user" | "downloads"); aqui essas chamadas viram Firebase. */
 (function () {
@@ -16,7 +15,13 @@
   const donaEmail = String(CFG.donaEmail || "").toLowerCase().trim();
   // E-mails com acesso total (Funil + Administrativo), além da dona
   const acessoTotal = (CFG.acessoTotal || []).map((e) => String(e).toLowerCase().trim());
-  window.__ehAdm = () => !!auth.currentUser && acessoTotal.includes(String(auth.currentUser.email || "").toLowerCase());
+  // Várias pessoas podem usar o mesmo e-mail: cada uma ganha um usuário próprio "email+nome@dominio".
+  // emailBase tira o "+nome" para conferir permissões; emailPessoa monta o usuário de cada pessoa.
+  const emailBase = (e) => String(e || "").toLowerCase().trim().replace(/\+[^@]*@/, "@");
+  const slug = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const emailPessoa = (em, nome) => { const b = emailBase(em), i = b.lastIndexOf("@"), n = slug(String(nome || "").trim().split(/\s+/)[0]);
+    return i > 0 && n ? b.slice(0, i) + "+" + n + b.slice(i) : b; };
+  window.__ehAdm = () => !!auth.currentUser && acessoTotal.includes(emailBase(auth.currentUser.email));
 
   /* ---------- erros no formato que o app espera ---------- */
   function codigo(err) {
@@ -70,7 +75,7 @@
     return legado;
   }
   const user = {
-    isOwner: () => !!auth.currentUser && String(auth.currentUser.email || "").toLowerCase() === donaEmail,
+    isOwner: () => !!auth.currentUser && emailBase(auth.currentUser.email) === donaEmail,
     canEdit: () => user.isOwner(),
     can: () => null,
     id: async () => (auth.currentUser ? auth.currentUser.uid : null),
@@ -172,11 +177,11 @@
     return el;
   }
   const MSG = {
-    "auth/invalid-credential": "E-mail ou senha incorretos.",
+    "auth/invalid-credential": "E-mail, nome ou senha incorretos. Se é o seu primeiro acesso, clique em \"Primeiro acesso? Criar minha senha\".",
     "auth/wrong-password": "E-mail ou senha incorretos.",
     "auth/user-not-found": "E-mail ou senha incorretos.",
     "auth/invalid-email": "E-mail inválido.",
-    "auth/email-already-in-use": "Este e-mail já tem senha. Volte e use \"Entrar\" (ou \"Esqueci a senha\").",
+    "auth/email-already-in-use": "Você já criou sua senha com este e-mail e este nome. Volte e use \"Entrar\" (ou \"Esqueci a senha\").",
     "auth/weak-password": "A senha precisa ter pelo menos 6 caracteres.",
     "auth/missing-email": "Digite o seu e-mail.",
     "auth/too-many-requests": "Muitas tentativas. Espere alguns minutos e tente de novo.",
@@ -207,9 +212,10 @@
     if (q("#fl-voltar")) q("#fl-voltar").onclick = (ev) => { ev.preventDefault(); telaLogin(); };
     if (q("#fl-esqueci")) q("#fl-esqueci").onclick = (ev) => {
       ev.preventDefault();
-      const em = q("#fl-email").value.trim();
-      if (!em) { alertaLeve("Digite o seu e-mail no campo E-mail e clique de novo em \"Esqueci a senha\"."); return; }
-      auth.sendPasswordResetEmail(em)
+      const em = q("#fl-email").value.trim(), nm = q("#fl-nome-login").value.trim();
+      if (!em || !nm) { alertaLeve("Preencha o seu e-mail e o seu nome e clique de novo em \"Esqueci a senha\"."); return; }
+      // Manda para o usuário desta pessoa (email+nome) e também para o e-mail simples (contas antigas)
+      Promise.all([auth.sendPasswordResetEmail(emailPessoa(em, nm)).catch(() => {}), auth.sendPasswordResetEmail(emailBase(em)).catch(() => {})])
         .then(() => alertaLeve("Se esse e-mail tiver acesso, chegará uma mensagem para criar uma nova senha. Confira também o spam.", false))
         .catch(erroLogin);
     };
@@ -220,19 +226,29 @@
       nomeDigitado = q("#fl-nome-login").value.trim();
       // Sessão só nesta aba: ao fechar o navegador, precisa entrar de novo (computador compartilhado)
       auth.setPersistence(firebase.auth.Auth.Persistence.SESSION)
-        .then(() => criar ? auth.createUserWithEmailAndPassword(em, se) : auth.signInWithEmailAndPassword(em, se))
+        .then(() => criar ? auth.createUserWithEmailAndPassword(emailPessoa(em, nomeDigitado), se) : entrarSenha(em, nomeDigitado, se))
         .catch((e) => { nomeDigitado = null; erroLogin(e); });
     };
     if (q("#fl-entrar")) q("#fl-entrar").onclick = () => auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL)
       .then(() => auth.signInWithPopup(new firebase.auth.GoogleAuthProvider())).catch(erroLogin);
   }
   let nomeDigitado = null;
+  // Entra primeiro no usuário próprio da pessoa (email+nome); se não existir, tenta o e-mail simples (contas criadas antes)
+  async function entrarSenha(em, nome, se) {
+    const p = emailPessoa(em, nome), b = emailBase(em);
+    try { return await auth.signInWithEmailAndPassword(p, se); }
+    catch (e) {
+      const c = (e && e.code) || "";
+      if (p === b || !/invalid-credential|wrong-password|user-not-found|invalid-login/.test(c)) throw e;
+      return await auth.signInWithEmailAndPassword(b, se);
+    }
+  }
   const semAcento = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
   const primeiro = (x) => semAcento(x).split(/\s+/)[0];
   // Primeiro acesso de um usuário de e-mail e senha: pergunta o nome (é ele que liga o login às metas)
   function pedirNome(u) {
     return new Promise((ok) => {
-      const sug = String(u.email || "").split("@")[0].split(/[._-]/)[0];
+      const sug = emailBase(u.email).split("@")[0].split(/[._-]/)[0];
       const ini = sug ? sug.charAt(0).toUpperCase() + sug.slice(1) : "";
       const el = telaAviso("Primeiro acesso", "Como você se chama? Use o mesmo nome da equipe (ex.: Vinícius, Samara, Bernardo). Ele aparece nos seus lançamentos e nas metas.",
         `<form id="fl-nome-f"><input id="fl-nome" list="fl-nomes" value="${ini.replace(/["<>&]/g, "")}" required>
@@ -270,10 +286,10 @@
       }
       if (!auth.currentUser.displayName) await pedirNome(u);
       telaAviso("Entrando…", "Conferindo o seu acesso.");
-      try { await fs.doc("perfis/" + u.uid).set({ nome: auth.currentUser.displayName || "", email: u.email || "", visto: new Date().toISOString() }, { merge: true }); } catch (e) {}
+      try { await fs.doc("perfis/" + u.uid).set({ nome: auth.currentUser.displayName || "", email: emailBase(u.email), visto: new Date().toISOString() }, { merge: true }); } catch (e) {}
       try { await fs.doc("cfg/acesso").get(); }
       catch (e) {
-        const el = telaAviso("Acesso não liberado", `O usuário <b>${(u.email || "").replace(/[<>&]/g, "")}</b> ainda não tem acesso. Peça à administração para incluí-lo nas regras do sistema.`,
+        const el = telaAviso("Acesso não liberado", `O e-mail <b>${emailBase(u.email).replace(/[<>&]/g, "")}</b> ainda não tem acesso. Peça à administração para incluí-lo nas regras do sistema.`,
           `<button class="sec" id="fl-outra">Entrar com outro usuário</button>`);
         el.querySelector("#fl-outra").onclick = () => auth.signOut();
         return;
