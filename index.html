@@ -789,6 +789,7 @@ function vAdm(){if(!S.isAdm)return `<div class="card lock"><div><h2>Área admini
     h+=`<div class="card"><h2>Investimento de ${nomeMes(k)} <small>por canal, se souber; senão use "Sem divisão"</small></h2><div class="row">
      ${[["principal","Principal"],["paralela","Paralela"],["outros","Outros"],["semdiv","Sem divisão"]].map(([c,n])=>`<label class="f" for="inv-${c}">${n}<input class="money" id="inv-${c}" inputmode="decimal" data-a="inv" data-k="${c}" value="${a.inv[c]!=null?String(a.inv[c]).replace(".",","):""}" placeholder="0,00"></label>`).join("")}
      <div><div class="small muted">Total</div><b class="num" style="font-size:18px">${BRL.format(a.investido)}</b></div></div></div>`;}
+    h+=vLista();
     h+=vImportMkt();
     h+=vImportValores();
     h+=vRespImport();
@@ -1032,6 +1033,113 @@ async function incluirMkt(){const p=S.mktPrev;if(!p||!S.isAdm||!(p.novos.length|
     for(const [m,it] of Object.entries(riscH))await serial("risc/"+m,()=>S.db.doc("risc/"+m).set({itens:{...(S.risc[m]||{}),...it}}));
     toast(`${NUM.format(n)} leads incluídos${nAt?` e ${NUM.format(nAt)} atualizados`:""} em ${nomeMes(p.mes)}${risc?` · ${NUM.format(risc)} lançamentos de meses anteriores riscados`:""}.`);S.mktPrev=null;render()}
   catch(e){tratarErro(e);if(b)b.disabled=false;msg("Parou no meio. Envie a planilha de novo: os que já entraram não são repetidos.")}}
+/* ---- corrigir um mês pela lista completa (baixa → edita no Excel → sobe e substitui o mês) ---- */
+const CAB_LISTA=["Data","Paciente","Contato","Canal","Fonte","Cidade","Interesse","Situação","Status","Consulta","COD","Observação","Fechou?","Responsável","Campanha","Gastou quanto (R$)","Limpeza","Procedimentos"];
+function codObsHist(obs){const s=String(obs||"");const p=s.split(/[|·]/);const c=(p[0]||"").trim();return /^\d{3,}$/.test(c)?{cod:c,obs:p.slice(1).join("·").trim()}:{cod:"",obs:s}}
+function linhasLista(mes){const a=S.adm[mes]||{};const val=a.valores||{},mt=a.metas||{};
+  return ativos(mes).slice().sort((x,y)=>(x.data||"").localeCompare(y.data||"")).map(l=>{const co=l.live?{cod:l.cod||"",obs:l.obs||""}:codObsHist(l.obs);const m=mt[l.key]||{};
+    return [fmtData(l.data),l.paciente||"",l.contato||"",l.canal||"",l.fonte||"",l.cidade||"",l.interesse||"",l.situacao||"",l.status||"",fmtData(l.agendamento),co.cod,co.obs,l.fechou||"",agendadorNome(l),campanhaDe(l),val[l.key]!=null&&val[l.key]!==""?+val[l.key]:"",m.limpeza||"",m.proc?+m.proc:""]})}
+async function baixarLista(mes){try{await carregar(LIB.xlsx);const X=window.XLSX;const wb=X.utils.book_new();
+  const ws=X.utils.aoa_to_sheet([CAB_LISTA,...linhasLista(mes)]);ws["!cols"]=[10,22,14,16,16,14,13,13,11,10,9,34,8,12,26,12,8,11].map(w=>({wch:w}));ws["!autofilter"]={ref:"A1:R1"};
+  X.utils.book_append_sheet(wb,ws,"Lista");
+  const ajuda=[["Como preencher a lista de "+nomeMes(mes)],[],["• Uma linha por lead. Para tirar um lead do mês, apague a linha inteira. Para incluir, acrescente uma linha."],["• Ao subir, a lista SUBSTITUI o mês inteiro no Funil (antes disso o sistema baixa um backup)."],["• Datas no formato dd/mm/aaaa. Valores como 250 ou 250,00."],[],["Coluna","Valores aceitos"],
+    ["Canal",OPC.canal.join(", ")],["Cidade",OPC.cidade.join(", ")],["Interesse",OPC.interesse.join(", ")],["Situação","Em contato, Agendado, Reagendado, Perdeu interesse"],["Status","Presença, Faltoso, Cancelado (só para agendados)"],
+    ["Responsável",EQUIPE.join(", ")+" (VINI, SAMI e BER também valem)"],["Campanha",CAMPANHAS.join(", ")+" (só quando o responsável é o Bernardo)"],["Fechou?","Sim ou Não"],["Limpeza","Sim ou Não"],["Procedimentos","número de procedimentos pagos"]];
+  const wa=X.utils.aoa_to_sheet(ajuda);wa["!cols"]=[{wch:16},{wch:110}];X.utils.book_append_sheet(wb,wa,"Como preencher");
+  const buf=X.write(wb,{bookType:"xlsx",type:"array"});await baixar("Lista-completa-"+nomeMes(mes).replace(" ","-")+".xlsx",new Blob([buf]))}
+  catch(e){toast("Não consegui gerar a lista.")}}
+function casaOpc(v,lista){const s=semAc(v);if(!s)return "";return lista.find(o=>semAc(o)===s)||lista.find(o=>semAc(o).startsWith(s)||s.startsWith(semAc(o)))||null}
+function casaResp(v){const s=semAc(v).replace(/[^a-z]/g,"");if(!s)return "";const al={vini:"Vinícius",vinicius:"Vinícius",sami:"Samara",samara:"Samara",ber:"Bernardo",bernardo:"Bernardo",thaina:"Thainá",tha:"Thainá"};
+  return al[s]||EQUIPE.find(n=>s.startsWith(semAc(n)))||null}
+function dataLista(x){if(x instanceof Date&&!isNaN(x))return x.toISOString().slice(0,10);const s=String(x??"").trim();const iso=s.match(/^(\d{4})-(\d{2})-(\d{2})/);if(iso)return iso[0];return dataMkt(x)}
+function lerLista(wb,mes){const aba=wb.SheetNames.find(n=>semAc(n)==="lista")||abaDoMes(wb,mes)||wb.SheetNames[0];const rows=XLSX.utils.sheet_to_json(wb.Sheets[aba],{header:1,raw:true,defval:""});
+  let hi=rows.findIndex(r=>r.some(c=>semAc(c)==="data")&&r.some(c=>semAc(c)==="contato"));if(hi<0)return {erro:"Não achei o cabeçalho (colunas Data e Contato) na aba \""+aba+"\". Use a lista baixada pelo botão ou uma aba com o nome do mês."};
+  const cab=rows[hi].map(c=>semAc(c));const ix=(...ns)=>{for(const n of ns){const i=cab.findIndex(c=>c===n);if(i>=0)return i}for(const n of ns){const i=cab.findIndex(c=>c.startsWith(n));if(i>=0)return i}return -1};
+  const I={data:ix("data"),pac:ix("paciente","nome"),con:ix("contato","telefone"),canal:ix("canal"),fonte:ix("fonte"),cid:ix("cidade"),int:ix("interesse"),sit:ix("situacao"),st:ix("status","resultado"),ag:ix("consulta","data da consulta","agendamento"),cod:ix("cod"),obs:ix("observacao","obs"),fec:ix("fechou"),resp:ix("responsavel","agendado por"),camp:ix("campanha"),val:ix("gastou","valor"),limp:ix("limpeza"),proc:ix("procedimento")};
+  const v=(r,i)=>i<0?"":String(r[i]??"").trim();const linhas=[];const avisos=[];const av=(n,t)=>{if(avisos.length<300)avisos.push({n,t})};let vazias=0;
+  for(let k=hi+1;k<rows.length;k++){const r=rows[k];const n=k+1;if(!r||!r.some(c=>String(c??"").trim()))continue;
+    const data=dataLista(I.data<0?"":r[I.data]);const contato=v(r,I.con),paciente=v(r,I.pac);
+    if(!data&&!contato&&!paciente){vazias++;continue}
+    if(!data){av(n,"sem data: linha ignorada");continue}
+    if(data.slice(0,7)!==mes)av(n,`data ${fmtData(data)} fora de ${nomeMes(mes)} (entra mesmo assim)`);
+    const L={data,paciente,contato,fonte:v(r,I.fonte),cod:v(r,I.cod),obs:v(r,I.obs),fechou:""};
+    if(I.obs<0&&/obs/.test(cab[I.cod]||"")){const mc=L.cod.match(/^\s*(\d{2,7})\b\s*[|\/·-]?\s*(.*)$/);L.obs=mc?mc[2]:L.cod;L.cod=mc?mc[1]:""}
+    const semCanal=I.canal<0;
+    const alt={canal:x=>CANAL_MKT(x),cidade:x=>CIDADE_MKT(x),interesse:x=>INTER_MKT(x)};
+    for(const [campo,i,lista,nome] of [["canal",semCanal?I.fonte:I.canal,OPC.canal,semCanal?"Fonte":"Canal"],["cidade",I.cid,OPC.cidade,"Cidade"],["interesse",I.int,OPC.interesse,"Interesse"]]){const bruto=v(r,i);let c=casaOpc(bruto,lista);
+      if(c===null||(semCanal&&campo==="canal")){const a=bruto?alt[campo](bruto):"";if(a&&lista.includes(a))c=a}
+      if(c===null){av(n,`${nome} "${bruto}" não existe no Funil (fica como está escrito)`);L[campo]=bruto}else L[campo]=c}
+    let sit=casaOpc(v(r,I.sit),OPC.situacao),st=casaOpc(v(r,I.st),OPC.status);
+    if(sit===null){av(n,`Situação "${v(r,I.sit)}" não existe (ficou Em contato)`);sit="Em contato"}
+    if(st===null){av(n,`Status "${v(r,I.st)}" não existe (ficou em branco)`);st=""}
+    if(OPC.status.includes(sit)){st=st||sit;sit="Agendado"}
+    if(!sit&&st)sit="Agendado";
+    L.situacao=sit;L.status=st;
+    L.agendamento=I.ag<0?"":dataLista(r[I.ag]);if(ehAgS(sit)&&!L.agendamento)av(n,"agendado sem data da consulta");
+    const fe=semAc(v(r,I.fec));L.fechou=fe.startsWith("s")?"Sim":fe.startsWith("n")?"Não":"";
+    const rb=v(r,I.resp);let rp=casaResp(rb);if(rp===null){const m=RESP_MAP(rb);if(m)rp=m}if(rp===null){av(n,`Responsável "${rb}" não reconhecido (ficou em branco)`);L.agPor=""}else L.agPor=rp;
+    const cb=v(r,I.camp);L.campanha=cb?(CAMPANHAS.find(c=>semAc(c).includes(semAc(cb).replace("campanha","").trim()))||(/profil/.test(semAc(cb))?CAMPANHAS[0]:/reativ/.test(semAc(cb))?CAMPANHAS[1]:"")):"";
+    if(cb&&!L.campanha)av(n,`Campanha "${cb}" não reconhecida`);
+    const vb=I.val<0?"":r[I.val];const vv=typeof vb==="number"?Math.round(vb*100)/100:numBR(vb);L.valor=vv!=null&&!isNaN(vv)&&vv>0?vv:null;if(vv!=null&&isNaN(vv))av(n,`valor "${vb}" não é número`);
+    const lb=semAc(v(r,I.limp));L.limpeza=lb.startsWith("s")?"Sim":lb.startsWith("n")?"Não":"";
+    const pr=parseInt(v(r,I.proc),10);L.proc=isFinite(pr)&&pr>0?pr:0;
+    linhas.push(L)}
+  return {aba,linhas,avisos,vazias}}
+function resumoLista(ls){const ag=ls.filter(l=>ehAgS(l.situacao)||OPC.status.includes(l.status));const pr={};for(const l of ag)if(l.agPor)pr[l.agPor]=(pr[l.agPor]||0)+1;
+  return {leads:ls.length,agend:ag.length,pres:ls.filter(l=>l.status==="Presença").length,falt:ls.filter(l=>l.status==="Faltoso").length,pr}}
+async function lerArquivoLista(file){if(!S.isOwner)return;const mes=S.listaMes;if(!mes)return;
+  try{await carregar(LIB.xlsx);const wb=XLSX.read(await file.arrayBuffer(),{type:"array",cellDates:true});const lido=lerLista(wb,mes);
+    if(lido.erro){toast(lido.erro);return}if(!lido.linhas.length){toast("A lista não tem nenhum lead com data.");return}
+    const atual=ativos(mes).map(l=>({situacao:l.situacao,status:l.status,agPor:agendadorNome(l)}));
+    S.listaPrev={mes,arquivo:file.name,...lido,novo:resumoLista(lido.linhas),atual:resumoLista(atual)};S.listaTxt="";render()}
+  catch(e){toast("Não consegui ler a planilha. Confira se é um arquivo .xlsx.")}}
+function vLista(){if(!S.isOwner)return "";const meses=MESES.filter(m=>isLive(m)||(S.hist&&S.hist.meses&&S.hist.meses[m]));if(!meses.length)return "";
+  const mes=meses.includes(S.listaMes)?S.listaMes:(meses.includes(S.mes)?S.mes:meses[meses.length-1]);S.listaMes=mes;if(isLive(mes))assinarMes(mes);
+  const p=S.listaPrev&&S.listaPrev.mes===mes?S.listaPrev:null;const n=ativos(mes).length;
+  let h=`<div class="card"><h2>Corrigir um mês pela lista completa <small>só você vê este cartão</small></h2>
+   <p class="small" style="margin-top:0">Para ajustar um mês (inclusive meses anteriores): <b>1.</b> baixe a lista completa do mês, <b>2.</b> corrija no Excel (leads, responsáveis, situação, status, valores, limpeza…), <b>3.</b> envie de volta. A lista enviada <b>substitui o mês inteiro</b> no Funil. Antes de gravar, o sistema mostra o resumo e baixa um backup.</p>
+   <div class="row" style="gap:10px;align-items:flex-end;flex-wrap:wrap">
+    <label class="f" for="ls-mes" style="max-width:220px">Mês<select id="ls-mes" data-a="listames">${meses.map(k=>`<option value="${k}"${k===mes?" selected":""}>${esc(nomeMes(k))}</option>`).join("")}</select></label>
+    <button class="btn" data-a="listabaixar" data-m="${mes}">⬇ Baixar lista de ${esc(nomeMes(mes))} (${NUM.format(n)} leads)</button>
+    <label class="f" for="ls-file">Enviar a lista corrigida (.xlsx)<input id="ls-file" type="file" accept=".xlsx,.xls" data-a="listafile"></label></div>`;
+  if(p){const lst=o=>Object.entries(o).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${esc(k)}: <b>${NUM.format(v)}</b>`).join(" · ")||"–";
+    const lin=(t,a,b)=>`<tr><td>${t}</td><td class="num">${NUM.format(a)}</td><td class="num"><b>${NUM.format(b)}</b>${b!==a?` <span class="${b>a?"d-up":"d-dn"}">(${b>a?"+":""}${NUM.format(b-a)})</span>`:""}</td></tr>`;
+    h+=`<div class="banner info" style="margin-top:12px"><span>Arquivo <b>${esc(p.arquivo)}</b> · aba <b>${esc(p.aba)}</b> · <b>${NUM.format(p.linhas.length)}</b> leads lidos${p.vazias?` · ${NUM.format(p.vazias)} linhas vazias ignoradas`:""}.</span></div>
+     <table class="tbl" style="margin-top:10px;max-width:520px"><thead><tr><th>${esc(nomeMes(mes))}</th><th>Hoje no Funil</th><th>Com a lista</th></tr></thead><tbody>
+      ${lin("Leads",p.atual.leads,p.novo.leads)}${lin("Agendados",p.atual.agend,p.novo.agend)}${lin("Presenças",p.atual.pres,p.novo.pres)}${lin("Faltas",p.atual.falt,p.novo.falt)}</tbody></table>
+     <div class="small" style="margin-top:8px;line-height:1.9">Agendados por responsável (com a lista): ${lst(p.novo.pr)}</div>
+     ${p.avisos.length?`<details style="margin-top:8px"${p.avisos.length<=8?" open":""}><summary class="small"><b>${NUM.format(p.avisos.length)} aviso${p.avisos.length===1?"":"s"}</b> para conferir</summary><div class="small" style="max-height:220px;overflow:auto;line-height:1.7;margin-top:6px">${p.avisos.map(a=>`Linha ${a.n}: ${esc(a.t)}`).join("<br>")}</div></details>`:`<div class="small" style="margin-top:8px;color:var(--ok)">Nenhum aviso: todas as linhas foram reconhecidas.</div>`}
+     <div class="banner warn" style="margin-top:12px"><span>Ao confirmar, os <b>${NUM.format(n)} leads</b> atuais de ${esc(nomeMes(mes))} são trocados pelos <b>${NUM.format(p.linhas.length)}</b> da lista, junto com responsáveis, campanhas, valores, limpezas e procedimentos do mês. O investimento do mês não muda.</span></div>
+     <div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap;margin-top:10px"><label class="f" for="ls-txt">Para confirmar, digite SUBSTITUIR<input id="ls-txt" data-a="listatxt" autocomplete="off" value="${esc(S.listaTxt||"")}"></label>
+      <button class="btn danger" data-a="listaok"${(S.listaTxt||"").trim().toUpperCase()==="SUBSTITUIR"?"":" disabled"}>Substituir ${esc(nomeMes(mes))}</button>
+      <button class="btn" data-a="listacancel">Cancelar</button><span class="small muted" id="ls-prog"></span></div>`}
+  return h+`</div>`}
+async function aplicarLista(){const p=S.listaPrev;if(!S.isOwner||!p)return;if((S.listaTxt||"").trim().toUpperCase()!=="SUBSTITUIR")return;const mes=p.mes;
+  const b=document.querySelector('[data-a="listaok"]');if(b)b.disabled=true;const msg=t=>{const e=document.getElementById("ls-prog");if(e)e.textContent=t};const t=new Date().toISOString();
+  try{msg("Baixando o backup…");await baixarBackup();await new Promise(r=>setTimeout(r,800));
+    const antigos=leadsDo(mes).map(l=>l.key);const novosVal={},novosMet={};
+    if(isLive(mes)){const ls=leadsDo(mes).filter(l=>l.live);
+      for(let j=0;j<ls.length;j+=20){await Promise.all(ls.slice(j,j+20).map(l=>S.db.doc("m/"+mes+"/leads/"+l.id).delete()));msg(`Apagando ${Math.min(ls.length,j+20)} de ${ls.length}…`)}
+      for(let j=0;j<p.linhas.length;j+=20){await Promise.all(p.linhas.slice(j,j+20).map(async L=>{
+        const d={canal:L.canal,data:L.data,paciente:L.paciente,contato:L.contato,cidade:L.cidade,interesse:L.interesse,situacao:L.situacao,status:L.status,cod:L.cod,obs:L.obs,agendamento:L.agendamento,fechou:L.fechou,fonte:L.fonte,agPor:L.agPor,campanha:L.agPor==="Bernardo"?L.campanha:"",resp:"",criado:t,anteriores:[],notas:[],importadoLista:t};
+        const ref=await S.db.collection("m/"+mes+"/leads").add(d);if(L.valor)novosVal[ref.id]=L.valor;if(L.limpeza||L.proc)novosMet[ref.id]={...(L.limpeza?{limpeza:L.limpeza}:{}),...(L.proc?{proc:L.proc}:{})}}));
+        msg(`Gravando ${Math.min(p.linhas.length,j+20)} de ${p.linhas.length}…`)}
+      try{await S.db.doc("resp/"+mes).delete()}catch(e){}if(S.resp)delete S.resp[mes]}
+    else{const arr=[],mapa={},camp={};
+      p.linhas.forEach((L,i)=>{const k="h-"+mes+"-"+i;arr.push([L.canal,L.data,L.contato,L.cidade,L.interesse,L.situacao,L.status,L.cod?(L.obs?L.cod+" · "+L.obs:L.cod):L.obs,L.agendamento,L.fechou,L.fonte,L.paciente]);
+        if(L.agPor)mapa[k]=L.agPor;if(L.agPor==="Bernardo"&&L.campanha)camp[k]=L.campanha;if(L.valor)novosVal[k]=L.valor;if(L.limpeza||L.proc)novosMet[k]={...(L.limpeza?{limpeza:L.limpeza}:{}),...(L.proc?{proc:L.proc}:{})}});
+      msg("Gravando o mês…");
+      await S.db.doc("hist/"+mes).set({json:JSON.stringify(arr)});S.hist.meses[mes]=arr;
+      await S.db.doc("resp/"+mes).set({mapa,em:t,por:S.me||""});S.resp[mes]=mapa;
+      await S.db.doc("camp/"+mes).set({mapa:camp,em:t,por:S.me||""});S.camp[mes]=camp;
+      const pref="h-"+mes+"-";const it=S.risc[mes]||{};const fica={};for(const [k,v] of Object.entries(it))if(!k.startsWith(pref))fica[k]=v;
+      await serial("risc/"+mes,()=>S.db.doc("risc/"+mes).set({itens:fica}));S.risc[mes]=fica}
+    msg("Gravando valores…");
+    await salvarAdm(mes,n=>{for(const k of antigos){delete n.valores[k];delete n.metas[k]}if(!isLive(mes))for(const k of Object.keys(n.valores))if(k.startsWith("h-"+mes+"-"))delete n.valores[k];
+      if(!isLive(mes))for(const k of Object.keys(n.metas))if(k.startsWith("h-"+mes+"-"))delete n.metas[k];Object.assign(n.valores,novosVal);Object.assign(n.metas,novosMet)});
+    for(const x of (S.solic||[]).filter(x=>x.mes===mes)){try{await S.db.doc("solic/"+x.sid).delete()}catch(e){}}
+    S.listaPrev=null;S.listaTxt="";toast(`${nomeMes(mes)} atualizado pela lista: ${NUM.format(p.linhas.length)} leads. O backup foi baixado antes.`);agendarSync();render()}
+  catch(e){tratarErro(e);if(b)b.disabled=false;msg("Parou no meio. O backup foi baixado: me avise antes de tentar de novo.")}}
 function vImportMkt(){if(!S.isAdm)return "";const mes=S.mes;const p=S.mktPrev&&S.mktPrev.mes===mes?S.mktPrev:null;
   let h=`<div class="card"><h2>Importar leads do mês <small>planilha "Marketing 2026" com a coluna Responsável</small></h2>
    <label class="f" for="mkt-mes" style="max-width:240px;margin-bottom:10px">Mês para importar<select id="mkt-mes" data-a="mes">${MESES.filter(isLive).map(k=>`<option value="${k}"${k===mes?" selected":""}>${nomeMes(k)}</option>`).join("")}${isLive(mes)?"":`<option value="${mes}" selected>${nomeMes(mes)} · arquivo (não importa)</option>`}</select></label>
@@ -1411,7 +1519,7 @@ function textoMetas(K){const [ini,fim,rot]=periodoMetas(K);const cs=marcarRepeti
 /* ---- acesso do gestor ---- */
 async function baixarBackup(){const leads={};for(const k of MESES)if(isLive(k)&&S.raw&&S.raw[k])leads[k]=S.raw[k];
   const solic=S.solic.map(x=>{const {sid,...d}=x;return {id:sid,data:d}});
-  const b={formato:"funil-leads-backup-1",gerado:new Date().toISOString(),historico:S.hist.meses,leads,adm:S.adm,pub:S.pub,risc:Object.fromEntries(Object.entries(S.risc).map(([k,v])=>[k,{itens:v}])),solic,cfg:{acesso:S.cfg},sys:{"migracao-2026-11":{feito:true}},nomes:S.names};
+  const b={formato:"funil-leads-backup-1",gerado:new Date().toISOString(),historico:S.hist.meses,leads,adm:S.adm,resp:S.resp||{},camp:S.camp||{},pub:S.pub,risc:Object.fromEntries(Object.entries(S.risc).map(([k,v])=>[k,{itens:v}])),solic,cfg:{acesso:S.cfg},sys:{"migracao-2026-11":{feito:true}},nomes:S.names};
   const n=Object.values(leads).reduce((a,v)=>a+v.length,0);
   await baixar("backup-funil-leads-"+hoje+".json",JSON.stringify(b));toast("Backup com "+NUM.format(n)+" leads ao vivo + histórico.")}
 function vAcesso(){const g=S.cfg.gestores||[];
@@ -1486,6 +1594,9 @@ document.addEventListener("click",e=>{const t=e.target.closest("[data-a]");
   else if(a==="valcancel"){S.valPrev=null;render()}
   else if(a==="mktcancel"){S.mktPrev=null;render()}
   else if(a==="zerar"){zerarMes(t.dataset.m)}
+  else if(a==="listabaixar"){baixarLista(t.dataset.m)}
+  else if(a==="listaok"){aplicarLista()}
+  else if(a==="listacancel"){S.listaPrev=null;S.listaTxt="";render()}
   else if(a==="limpadup"){limparDupImport(t.dataset.m)}
   else if(a==="respcancel"){S.respPrev=null;render()}
   else if(a==="rkhoje"){e.preventDefault();S.rk={p:"hoje"};render()}
@@ -1499,7 +1610,7 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape"&&document.getElement
   if(e.key==="Enter"&&e.target.matches("tr[data-a=abrir]")){e.target.click()}});
 document.addEventListener("submit",e=>{if(e.target.id==="fnovo")salvarNovo(e)});
 let buscaT=null;
-document.addEventListener("input",e=>{const t=e.target;if(t.dataset&&t.dataset.a==="zerartxt"){S.zerarTxt=t.value;const b=document.querySelector('[data-a="zerar"]');if(b)b.disabled=t.value.trim().toUpperCase()!=="ZERAR";return}const a=t.dataset&&t.dataset.a;
+document.addEventListener("input",e=>{const t=e.target;if(t.dataset&&t.dataset.a==="listatxt"){S.listaTxt=t.value;const b=document.querySelector('[data-a="listaok"]');if(b)b.disabled=t.value.trim().toUpperCase()!=="SUBSTITUIR";return}if(t.dataset&&t.dataset.a==="zerartxt"){S.zerarTxt=t.value;const b=document.querySelector('[data-a="zerar"]');if(b)b.disabled=t.value.trim().toUpperCase()!=="ZERAR";return}const a=t.dataset&&t.dataset.a;
   if(a==="f"&&t.dataset.k==="busca"){S.f.busca=t.value;clearTimeout(buscaT);buscaT=setTimeout(render,200)}
   else if(a==="ntel"||t.id==="n-data"){if(a==="ntel")S.novoTel=t.value;clearTimeout(buscaT);buscaT=setTimeout(()=>{const el=document.getElementById("n-dup");if(el)el.innerHTML=dupPreview()},250)}
   else if(a==="dset"&&S.sel){S.sel.draft[t.dataset.k]=t.value;if(t.dataset.k==="agendamento"||t.dataset.k==="status")renderDrawer()}});
@@ -1508,6 +1619,7 @@ document.addEventListener("change",async e=>{const t=e.target;const a=t.dataset&
   if(a==="mfcol"){S.mf={...(S.mf||{}),col:t.value};render();return}
   if(a==="mfp"){S.mf={...(S.mf||{}),p:t.value};render();return}
   if(a==="mfde"||a==="mfate"){S.mf={...(S.mf||{}),p:"custom",[a==="mfde"?"de":"ate"]:t.value};render();return}
+  if(a==="listatxt"){S.listaTxt=t.value;return}
   if(a==="zerartxt"){S.zerarTxt=t.value;const b=document.querySelector('[data-a="zerar"]');if(b)b.disabled=t.value.trim().toUpperCase()!=="ZERAR";return}
   if(a==="agpq"){trocarResp(t.dataset.k,t.value);return}
   if(a==="valfile"){const fs=[...(t.files||[])];t.value="";if(fs.length)lerArquivoValores(fs);return}
@@ -1516,6 +1628,8 @@ document.addEventListener("change",async e=>{const t=e.target;const a=t.dataset&
   if(a==="mktatual"){S.mktAtualizar=!!t.checked;return}
   if(a==="respcriar"){S.respCriar=!!t.checked;return}
   if(a==="zerarmes"){S.zerarMes=t.value;S.zerarTxt="";render();return}
+  if(a==="listames"){S.listaMes=t.value;S.listaPrev=null;S.listaTxt="";render();return}
+  if(a==="listafile"){const f=t.files&&t.files[0];t.value="";if(f)lerArquivoLista(f);return}
   if(a==="respmes"){S.respMes=t.value;if(S.respPrev){S.respPrev={...S.respPrev,...cruzarResp(S.respPrev.linhas,t.value)}}render();return}
   if(a==="respfile"){const f=t.files&&t.files[0];t.value="";if(f){S.respMes=null;const sel=document.getElementById("resp-mes");const auto=mesDoArquivo(f.name);S.respMes=auto||(sel&&sel.value)||S.mes;importarResp(f)}return}
   if(a==="rkp"){S.rk={...(S.rk||{}),p:t.value};if(t.value==="custom"){S.rk.de=S.rk.de||mesAtual+"-01";S.rk.ate=S.rk.ate||hoje}render();return}
