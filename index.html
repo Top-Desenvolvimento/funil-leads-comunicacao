@@ -793,7 +793,7 @@ function vAdm(){if(!S.isAdm)return `<div class="card lock"><div><h2>Área admini
     h+=vImportValores();
     h+=vRespImport();
     if(S.isOwner)h+=vAcesso();
-    h+=vZerar(S.mes);
+    h+=vZerar();
     return h}
   // Conferência de metas
   h+=`<div class="card"><h2 style="margin-bottom:10px">Conferência do mês · ${esc(nomeMes(S.mes))} <small>todos os leads do mês, sem filtros</small></h2>${vConfMes(ativos(S.mes),S.mes,false,false,true)}</div>`;
@@ -946,12 +946,15 @@ async function trocarResp(key,novo){if(!S.isAdm)return;const l=acharLead(key);if
     else{const mapa={...((S.resp&&S.resp[l.mes])||{}),[l.key]:novo};await S.db.doc("resp/"+l.mes).set({mapa,em:t,por:S.me||""});S.resp[l.mes]=mapa}
     toast(`Responsável: ${antes} → ${novo||"–"}`);render();if(S.sel)renderDrawer();if(novo==="Bernardo"&&!campanhaDe(acharLead(key)||{}))abrirCampanhaDe(key)}
   catch(e){tratarErro(e)}}
-function vZerar(mes){if(!S.isOwner||!isLive(mes))return "";const n=leadsDo(mes).filter(l=>l.live).length;const pal="ZERAR";
+function vZerar(){if(!S.isOwner)return "";const abertos=MESES.filter(isLive);if(!abertos.length)return "";
+  const mes=abertos.includes(S.zerarMes)?S.zerarMes:(abertos.includes(S.mes)?S.mes:abertos[abertos.length-1]);assinarMes(mes);
+  const n=leadsDo(mes).filter(l=>l.live).length;const pal="ZERAR";
+  const sel=`<label class="f" for="zr-mes" style="max-width:220px">Mês para zerar<select id="zr-mes" data-a="zerarmes">${abertos.map(k=>`<option value="${k}"${k===mes?" selected":""}>${esc(nomeMes(k))}</option>`).join("")}</select></label>`;
   const riscPrev=MESES.filter(m=>m<mes).reduce((a,m)=>a+Object.values(S.risc[m]||{}).filter(r=>r&&r.para===mes).length,0);
   return `<div class="card" style="border-left:4px solid var(--bad)"><h2>Zerar os leads de ${esc(nomeMes(mes))} <small>só você vê este cartão</small></h2>
    <p class="small" style="margin-top:0">Apaga os <b>${NUM.format(n)} leads</b> de ${esc(nomeMes(mes))}, os responsáveis importados e os pedidos de exclusão do mês. <b>Investimento, valores das presenças e limpezas ficam.</b>${riscPrev?` ${NUM.format(riscPrev)} leads de meses anteriores que estavam riscados por terem voltado em ${esc(nomeMes(mes).split(" ")[0].toLowerCase())} voltam a contar no mês de origem.`:""}
    Antes de apagar, o sistema baixa um <b>backup completo</b> no seu computador. Não tem como desfazer pelo sistema: só restaurando esse backup.</p>
-   <div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap"><label class="f" for="zr-txt">Para confirmar, digite ${pal}<input id="zr-txt" data-a="zerartxt" autocomplete="off" value="${esc(S.zerarTxt||"")}"></label>
+   <div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap">${sel}<label class="f" for="zr-txt">Para confirmar, digite ${pal}<input id="zr-txt" data-a="zerartxt" autocomplete="off" value="${esc(S.zerarTxt||"")}"></label>
    <button class="btn danger" data-a="zerar" data-m="${mes}"${(S.zerarTxt||"").trim().toUpperCase()===pal&&n?"":" disabled"}>Zerar ${esc(nomeMes(mes))}</button><span class="small muted" id="zr-prog"></span></div></div>`}
 async function zerarMes(mes){if(!S.isOwner||!isLive(mes))return;if((S.zerarTxt||"").trim().toUpperCase()!=="ZERAR")return;
   const b=document.querySelector('[data-a="zerar"]');if(b)b.disabled=true;const pg=()=>document.getElementById("zr-prog");const msg=t=>{const e=pg();if(e)e.textContent=t};
@@ -1512,6 +1515,7 @@ document.addEventListener("change",async e=>{const t=e.target;const a=t.dataset&
   if(a==="mktrisc"){S.mktRiscar=!!t.checked;return}
   if(a==="mktatual"){S.mktAtualizar=!!t.checked;return}
   if(a==="respcriar"){S.respCriar=!!t.checked;return}
+  if(a==="zerarmes"){S.zerarMes=t.value;S.zerarTxt="";render();return}
   if(a==="respmes"){S.respMes=t.value;if(S.respPrev){S.respPrev={...S.respPrev,...cruzarResp(S.respPrev.linhas,t.value)}}render();return}
   if(a==="respfile"){const f=t.files&&t.files[0];t.value="";if(f){S.respMes=null;const sel=document.getElementById("resp-mes");const auto=mesDoArquivo(f.name);S.respMes=auto||(sel&&sel.value)||S.mes;importarResp(f)}return}
   if(a==="rkp"){S.rk={...(S.rk||{}),p:t.value};if(t.value==="custom"){S.rk.de=S.rk.de||mesAtual+"-01";S.rk.ate=S.rk.ate||hoje}render();return}
