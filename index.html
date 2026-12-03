@@ -170,6 +170,16 @@ table.lista .obsc{font-size:12px;line-height:1.3;display:-webkit-box;-webkit-lin
 .mpfr{margin-top:6px;font-size:13px;color:var(--accent);font-weight:600}
 .banner.ok{background:var(--ok-soft);color:var(--ok);border-color:transparent;font-weight:600}
 .lista td.pac{max-width:170px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.tag.reag{background:var(--info-soft);color:var(--info);font-weight:600;white-space:nowrap}
+.lanc-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.lanc-acoes{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.lanc-acoes .mes-sel{margin:0;min-width:170px}.lanc-acoes .mes-sel select{height:38px}
+.btn.lupa{height:38px;gap:6px}.btn.lupa.on{background:var(--info-soft);border-color:var(--info);color:var(--info)}
+.btn.lupa .c{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--info);color:#fff;font-size:11px;font-weight:700}
+.filtros-lupa{margin-bottom:12px}.filtros-lupa .f-busca{flex:1 1 260px}
+.f-rodape{flex-basis:100%;display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-top:4px}
+.f-resumo{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:-2px 0 12px;padding:8px 12px;border-radius:10px;background:var(--info-soft)}
+.f-resumo .small{flex:1;color:var(--info)}
 </style>
 </head>
 <body>
@@ -494,6 +504,7 @@ const mesOpts=v=>MESES.map(k=>`<option value="${k}"${k===v?" selected":""}>${nom
 function vConfMes(ls,mes,ativoF,botao,comValor){const cm=met(ls,mes);
    const it=[["Leads",cm.leads],["Agendados",cm.agend],["Presenças",cm.pres],["Faltas",cm.falt],["Cancelados",cm.canc],["Em contato",cm.emc],["Perdeu interesse",cm.perd],["Aguardando baixa",cm.aguard]];
    let h=`<div class="conf" role="status" aria-live="polite"><span class="conf-t">Conferência ${ativoF?"do filtro":"do mês"}</span>${it.map(([n,v])=>`<span><b>${NUM.format(v)}</b> ${n}</span>`).join("")}<span><b>${pct(cm.comp)}</b> comparecimento</span>${ativoF&&botao?`<button class="btn" data-a="limpaf" style="margin-left:auto">Limpar filtros</button>`:""}</div>`;
+   if(botao)return h;
    const pi=porIntegrante(ls);const nomes=Object.keys(pi.g).filter(n=>EQUIPE.includes(n)||pi.g[n].ag);
    // Juliana: no mês inteiro, conta igual à meta dela (consultas no mês, inclusive leads de meses anteriores, sem repetidos)
    const jm=ativoF?null:presMidiaMes(mes);
@@ -526,12 +537,21 @@ function vHojeLanc(){if(S.db&&isLive(mesAtual)&&typeof assinarMes==="function")a
   return h+`</div>`}
 async function roboAgora(){if(!S.isAdm)return;const antes=S.robo_simular;S.robo_simular=false;try{await rodarRobo()}finally{S.robo_simular=antes}}
 function leadsPorConsulta(ini,fim){const out=[];for(const m of MESES){if(m>fim.slice(0,7))continue;if(isLive(m)&&S.db)assinarMes(m);for(const l of ativos(m))if(l.agendamento&&l.agendamento>=ini&&l.agendamento<=fim)out.push(l)}return out}
-function vLanc(){const mes=S.mes,f=S.f,modoC=f.modo==="consulta";const cIni=f.cDe||mes+"-01",cFim=f.cAte||fimMes(mes);
-  const todos=modoC?leadsPorConsulta(cIni,cFim):leadsDo(mes),ls=todos.filter(l=>!riscoDe(l)),dups=dupsDe(ls),live=isLive(mes),w=podeEscrever()&&live;
+// Leads de meses anteriores com consulta neste mês (reagendados): aparecem na lista do mês e contam na meta dele
+function leadsVindos(mes){const ini=mes+"-01",fim=fimMes(mes),out=[];for(const m of MESES){if(m>=mes)continue;if(isLive(m)&&S.db)assinarMes(m);
+  for(const l of ativos(m))if(l.agendamento&&l.agendamento>=ini&&l.agendamento<=fim)out.push(l)}return out}
+const mesCurto=m=>nomeMes(m).split(" ")[0].toLowerCase();
+const nomeF={busca:"Busca",cidade:"Cidade",canal:"Canal",interesse:"Interesse",st:"Resultado",resp:"Responsável",eDe:"Entrada de",eAte:"Entrada até",cDe:"Consulta de",cAte:"Consulta até"};
+function filtrosAtivos(f){const out=[];for(const k of Object.keys(nomeF))if(f[k])out.push([k,nomeF[k],k==="st"&&f[k]==="__sem"?"Sem resultado":k==="resp"&&f[k]==="__eu"?"Eu":/^[ec](De|Ate)$/.test(k)?fmtData(f[k]):f[k]]);if(f.escopo==="todos")out.unshift(["escopo","Onde","todos os meses"]);return out}
+function vLanc(){const mes=S.mes,f=S.f,modoC=false;f.modo="entrada";const cIni=f.cDe||mes+"-01",cFim=f.cAte||fimMes(mes);
+  const amplo=f.escopo==="todos"||!!(f.eDe||f.eAte||f.cDe||f.cAte);
+  const vindos=amplo?[]:leadsVindos(mes),vindoK=new Set(vindos.map(l=>l.key));
+  let todos;if(amplo){todos=[];for(const m of MESES){if(isLive(m)&&S.db)assinarMes(m);todos=todos.concat(leadsDo(m))}}else todos=leadsDo(mes).concat(vindos);
+  const ls=todos.filter(l=>!riscoDe(l)),dups=amplo?dupsDe([]):dupsDe(ls),live=isLive(mes),w=podeEscrever()&&live;
   const nRisc=todos.length-ls.length;
   let h=vHojeLanc();
   if(w)h+=novoLeadForm();
-  if(!live&&!modoC)h+=`<div class="banner info">Mês arquivado: dados importados da planilha, somente leitura.</div>`;
+  if(!live&&!amplo)h+=`<div class="banner info">Mês arquivado: dados importados da planilha, somente leitura.</div>`;
   if(live&&S.isOwner&&mes==="2026-11"&&S.migr===false)h+=`<div class="banner warn"><b>${ls.length?"A importação de novembro não terminou.":"Novembro ainda está vazio."}</b> Importe os 304 leads de novembro da planilha antes de a equipe começar. <button class="btn pri" data-a="importar" id="btn-imp">Importar novembro</button><span id="imp-prog"></span></div>`;
   if(live&&!S.db)h+=`<div class="banner bad">Entre na sua conta para lançar e editar leads.</div>`;
   else if(live&&!podeEscrever())h+=`<div class="banner warn">Seu acesso é só de leitura. Peça à administradora para te convidar como Editor.</div>`;
@@ -546,13 +566,14 @@ function vLanc(){const mes=S.mes,f=S.f,modoC=f.modo==="consulta";const cIni=f.cD
   let vis=base.filter(l=>(!f.sit||(f.sit==="Agendado"?noGrupoAg(l):(l.situacao||"(vazio)")===f.sit))&&(!f.res||(noGrupoAg(l)&&resAg(l)===f.res))&&(!f.pend||alertas(l,dups).length)&&(!f.dup||dups.set.has(l.key)||dups.prim.has(l.key)));
   vis=vis.slice().sort((a,b)=>(b.data||"").localeCompare(a.data||"")||((b.criado||"").localeCompare(a.criado||"")));
   const resps=[...new Set(ls.map(l=>l.resp).filter(Boolean))];
-  h+=`<div class="card"><div class="row" style="justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
-   <h2 style="margin:0">${modoC?`Consultas de ${f.cDe||f.cAte?esc(fmtData(cIni)+" a "+fmtData(cFim)):nomeMes(mes)} <small>${NUM.format(ls.length)} consultas · leads de qualquer mês de entrada · vale para a meta</small>`:`Leads de ${nomeMes(mes)} <small>${NUM.format(ls.length)} leads${mes===mesAtual?" até hoje":""}${nRisc?` · ${NUM.format(nRisc)} transferidos`:""} · pela data de entrada</small>`}</h2>
-   <div class="seg" role="group" aria-label="Ver por"><button data-a="lmodo" data-v="entrada" aria-pressed="${!modoC}">Mês de entrada</button><button data-a="lmodo" data-v="consulta" aria-pressed="${modoC}">Mês da consulta</button></div></div>
-  ${modoC?`<div class="banner info" style="margin-bottom:10px">Mostrando todas as consultas marcadas para <b>${f.cDe||f.cAte?esc(fmtData(cIni)+" a "+fmtData(cFim)):nomeMes(mes)}</b>, inclusive de leads que entraram em meses anteriores ou foram reagendados para este mês. A meta conta a presença no mês da consulta. Troque o mês no campo <b>Mês</b> acima ou use "Consulta de / até".</div>`:""}
-  <div class="filtros">
-    <label class="f" for="mes">${modoC?"Mês da consulta":"Mês"}<select id="mes" data-a="mes">${mesOpts(mes)}</select></label>
-    <label class="f" for="fb">Buscar<input id="fb" data-a="f" data-k="busca" placeholder="paciente, telefone, código, observação" value="${esc(f.busca)}"></label>
+  const fa=filtrosAtivos(f);
+  h+=`<div class="card"><div class="lanc-top">
+   <h2 style="margin:0">${amplo?`Pesquisa <small>${NUM.format(ls.length)} leads de ${f.escopo==="todos"?"todos os meses":"qualquer mês, no período escolhido"}</small>`:`Leads de ${nomeMes(mes)} <small>${NUM.format(ls.length-vindos.length)} leads${mes===mesAtual?" até hoje":""}${vindos.length?` + ${NUM.format(vindos.length)} reagendado${vindos.length>1?"s":""} de meses anteriores`:""}${nRisc?` · ${NUM.format(nRisc)} transferidos`:""}</small>`}</h2>
+   <div class="lanc-acoes"><label class="f mes-sel" for="mes"><select id="mes" data-a="mes" aria-label="Mês">${mesOpts(mes)}</select></label>
+    <button class="btn lupa${f.aberto?" on":""}" data-a="lupa" aria-expanded="${!!f.aberto}"><span aria-hidden="true">🔍</span> Pesquisar e filtrar${fa.length?` <span class="c">${fa.length}</span>`:""}</button></div></div>
+  ${f.aberto?`<div class="filtros filtros-lupa">
+    <label class="f f-busca" for="fb">Buscar<input id="fb" data-a="f" data-k="busca" placeholder="paciente, telefone, código, observação" value="${esc(f.busca)}"></label>
+    <div class="f"><span>Onde procurar</span><div class="seg" role="group" aria-label="Onde procurar"><button data-a="escopo" data-v="mes" aria-pressed="${f.escopo!=="todos"}">${esc(nomeMes(mes))}</button><button data-a="escopo" data-v="todos" aria-pressed="${f.escopo==="todos"}">Todos os meses</button></div></div>
     <div class="f"><span>Cidade</span>${pp("cidade",f.cidade,"f:cidade",true,"Todas")}</div>
     <div class="f"><span>Canal</span>${pp("canal",f.canal,"f:canal",true,"Todos")}</div>
     <div class="f"><span>Interesse</span>${pp("interesse",f.interesse,"f:interesse",true,"Todos")}</div>
@@ -560,7 +581,8 @@ function vLanc(){const mes=S.mes,f=S.f,modoC=f.modo==="consulta";const cIni=f.cD
     <div class="f"><span>Responsável</span>${pp("agPor",f.resp,"f:resp",true,"Todos")}</div>
     <div class="f"><span>Entrada (de / até)</span><div class="par"><input type="date" id="fed" aria-label="Entrada de" data-a="f" data-k="eDe" value="${esc(f.eDe)}"><input type="date" id="fea" aria-label="Entrada até" data-a="f" data-k="eAte" value="${esc(f.eAte)}"></div></div>
     <div class="f"><span>Consulta (de / até)</span><div class="par"><input type="date" id="fcd" aria-label="Consulta de" data-a="f" data-k="cDe" value="${esc(f.cDe)}"><input type="date" id="fca2" aria-label="Consulta até" data-a="f" data-k="cAte" value="${esc(f.cAte)}"></div></div>
-  </div>
+    <div class="f-rodape"><span class="small muted">Com datas de entrada ou de consulta, a pesquisa procura em todos os meses.</span><span style="flex:1"></span>${fa.length?`<button class="btn" data-a="limpaf">Limpar filtros</button>`:""}<button class="btn" data-a="lupa">Fechar</button></div>
+  </div>`:fa.length?`<div class="f-resumo"><span class="small"><b>Filtros:</b> ${fa.map(([k,n,v])=>`${esc(n)}: <b>${esc(v)}</b>`).join(" · ")}</span><button class="btn" data-a="lupa">Editar</button><button class="btn" data-a="limpaf">Limpar</button></div>`:""}
   ${dups.set.size?`<div class="banner bad" style="margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span><b>${NUM.format(dups.prim.size)} paciente${dups.prim.size>1?"s":""} lançado${dups.prim.size>1?"s":""} em duplicidade</b> neste mês (mesmo telefone ou COD). Em <b>vermelho</b>, o 1º lançamento; em <b>amarelo</b>, o lançamento repetido: verifiquem quem agendou por engano e peçam a exclusão.</span><button class="btn" data-a="dupf">${f.dup?"Mostrar todos":"Ver só as duplicidades"}</button></div>`:""}
   <div class="chips" style="margin-bottom:12px">
     <button class="chip" data-a="sit" data-v="" aria-pressed="${!f.sit&&!f.pend&&!f.risc}">Todos <span class="c">${NUM.format(f.risc?ls.length:base.length)}</span></button>
@@ -573,12 +595,12 @@ function vLanc(){const mes=S.mes,f=S.f,modoC=f.modo==="consulta";const cIni=f.cD
     h+=`<div class="chips subchips" style="margin:-4px 0 12px 14px;padding-left:12px;border-left:2px solid var(--info)"><span class="small muted" style="align-self:center;font-weight:600">Resultado da consulta:</span>
      <button class="chip" data-a="res" data-v="" aria-pressed="${!f.res}">Todos os agendados <span class="c">${NUM.format(ag.length)}</span></button>
      ${[["Presença","Presença"],["Faltoso","Faltoso"],["Cancelado","Cancelado"],["__aguard","Agendado sem status"]].map(([v,n])=>`<button class="chip" data-a="res" data-v="${v}" aria-pressed="${f.res===v}">${v==="__aguard"?esc(n):`<span class="pill ${sitClass(v)}" style="padding:0 6px">${esc(n)}</span>`}<span class="c">${NUM.format(rc[v]||0)}</span></button>`).join("")}</div>`}
-  {const ativoF=f.res||f.cidade||f.canal||f.interesse||f.resp||f.busca||f.st||f.eDe||f.eAte||f.cDe||f.cAte||f.sit||f.pend||f.risc||f.dup;h+=vConfMes(vis,mes,ativoF,true)}
+  {const ativoF=amplo||f.res||f.cidade||f.canal||f.interesse||f.resp||f.busca||f.st||f.eDe||f.eAte||f.cDe||f.cAte||f.sit||f.pend||f.risc||f.dup;h+=vConfMes(vis,mes,ativoF,true)}
   if(!vis.length)h+=`<div class="empty">${live&&!S.liveReady[mes]&&S.db?"Carregando lançamentos…":"Nenhum lead com esses filtros."}</div>`;
   else{h+=`<div class="tablewrap"><table class="lista"><thead><tr><th></th><th>Canal</th><th>Data</th><th>Paciente</th><th>Contato</th><th>Cidade</th><th>Interesse</th><th>Situação</th><th>Consulta</th><th>COD / Observação</th><th>Status</th><th>Responsável</th></tr></thead><tbody>`;
     for(const l of vis.slice(0,f.lim)){const rk=riscoDe(l);const a=rk?[]:alertas(l,dups);const so=solicDe(l.key);
       const edL=l.live&&!rk&&podeEscrever();const dp=!rk&&dups.set.has(l.key)?dups.orig[l.key]:null;const d1=!rk&&!dp&&dups.prim.has(l.key);
-      h+=`<tr class="click${rk?" risc":""}${d1?" dup":""}${dp?" dup2":""}" tabindex="0" data-a="abrir" data-k="${esc(l.key)}"><td title="${esc(a.map(x=>x[1]).join(" · "))}">${d1?`<span class="tag dupt" title="DUPLICADO: primeiro lançamento deste telefone/COD no mês">dupl. 1º</span> `:""}${dp?`<span class="tag dupt2" title="Mesmo telefone ou COD do lead de ${esc(fmtData(dp.data))}${dp.agPor||agendadorNome(dp)?" (agendado por "+esc(agendadorNome(dp))+")":""}">dupl. verificar</span> `:""}${a.filter(x=>x[0]!=="a-dup").map(x=>`<span class="alert ${x[0]}"></span>`).join("")}${rk?`<span class="tag">→ ${esc(nomeMes(rk.para).slice(0,3))}</span>`:""}${so?`<span class="tag bad" title="Exclusão solicitada">excl.?</span>`:""}${l.anteriores&&l.anteriores.length?`<span class="tag info" title="Lead que já veio em outro mês">retorno</span>`:""}</td>
+      h+=`<tr class="click${rk?" risc":""}${d1?" dup":""}${dp?" dup2":""}${vindoK.has(l.key)?" vindo":""}" tabindex="0" data-a="abrir" data-k="${esc(l.key)}"><td title="${esc(a.map(x=>x[1]).join(" · "))}">${vindoK.has(l.key)?`<span class="tag reag" title="Lead que entrou em ${esc(nomeMes(l.mes))} com consulta neste mês: conta na meta de ${esc(nomeMes(mes))}">de ${esc(mesCurto(l.mes))}</span> `:amplo?`<span class="tag reag" title="Lead de ${esc(nomeMes(l.mes))}">${esc(mesCurto(l.mes))}</span> `:""}${d1?`<span class="tag dupt" title="DUPLICADO: primeiro lançamento deste telefone/COD no mês">dupl. 1º</span> `:""}${dp?`<span class="tag dupt2" title="Mesmo telefone ou COD do lead de ${esc(fmtData(dp.data))}${dp.agPor||agendadorNome(dp)?" (agendado por "+esc(agendadorNome(dp))+")":""}">dupl. verificar</span> `:""}${a.filter(x=>x[0]!=="a-dup").map(x=>`<span class="alert ${x[0]}"></span>`).join("")}${rk?`<span class="tag">→ ${esc(nomeMes(rk.para).slice(0,3))}</span>`:""}${so?`<span class="tag bad" title="Exclusão solicitada">excl.?</span>`:""}${l.anteriores&&l.anteriores.length?`<span class="tag info" title="Lead que já veio em outro mês">retorno</span>`:""}</td>
       <td>${pp("canal",l.canal,l.key,edL)}</td><td class="n">${esc(fmtData(l.data).slice(0,5))}</td><td class="pac" title="${esc(l.paciente)}">${l.paciente?esc(l.paciente):'<span class="muted">–</span>'}</td><td class="num">${esc(l.contato)}</td><td>${pp("cidade",l.cidade,l.key,edL)}</td><td>${pp("interesse",l.interesse,l.key,edL)}</td>
       <td>${pp("situacao",l.situacao,l.key,edL)}</td><td class="n">${esc(fmtData(l.agendamento).slice(0,5))}</td><td class="small obs" title="${esc([l.cod,l.obs].filter(Boolean).join(" · "))}"><div class="obsc">${esc([l.cod,l.obs].filter(Boolean).join(" · "))}</div></td>
       <td>${noGrupoAg(l)||l.status||!edL?pp("status",l.status,l.key,edL&&noGrupoAg(l),"sem status"):""}</td>
@@ -1033,39 +1055,43 @@ async function incluirMkt(){const p=S.mktPrev;if(!p||!S.isAdm||!(p.novos.length|
     for(const [m,it] of Object.entries(riscH))await serial("risc/"+m,()=>S.db.doc("risc/"+m).set({itens:{...(S.risc[m]||{}),...it}}));
     toast(`${NUM.format(n)} leads incluídos${nAt?` e ${NUM.format(nAt)} atualizados`:""} em ${nomeMes(p.mes)}${risc?` · ${NUM.format(risc)} lançamentos de meses anteriores riscados`:""}.`);S.mktPrev=null;render()}
   catch(e){tratarErro(e);if(b)b.disabled=false;msg("Parou no meio. Envie a planilha de novo: os que já entraram não são repetidos.")}}
-/* ---- corrigir um mês pela lista completa (baixa → edita no Excel → sobe e substitui o mês) ---- */
-const CAB_LISTA=["Data","Paciente","Contato","Canal","Fonte","Cidade","Interesse","Situação","Status","Consulta","COD","Observação","Fechou?","Responsável","Campanha","Gastou quanto (R$)","Limpeza","Procedimentos"];
+/* ---- tabela única do mês (baixa → corrige no Excel → sobe e substitui o mês) ----
+   Formato: Canal | Data | Paciente | Contato | Cidade | Interesse | Situação | Consulta | COD / Observação | Status | Responsável | Campanha
+   Linhas com Data de meses anteriores = consultas reagendadas para este mês: atualizam o lead original (no mês em que entrou). */
+const CAB_LISTA=["Canal","Data","Paciente","Contato","Cidade","Interesse","Situação","Consulta","COD / Observação","Status","Responsável","Campanha"];
 function codObsHist(obs){const s=String(obs||"");const p=s.split(/[|·]/);const c=(p[0]||"").trim();return /^\d{3,}$/.test(c)?{cod:c,obs:p.slice(1).join("·").trim()}:{cod:"",obs:s}}
-function linhasLista(mes){const a=S.adm[mes]||{};const val=a.valores||{},mt=a.metas||{};
-  return ativos(mes).slice().sort((x,y)=>(x.data||"").localeCompare(y.data||"")).map(l=>{const co=l.live?{cod:l.cod||"",obs:l.obs||""}:codObsHist(l.obs);const m=mt[l.key]||{};
-    return [fmtData(l.data),l.paciente||"",l.contato||"",l.canal||"",l.fonte||"",l.cidade||"",l.interesse||"",l.situacao||"",l.status||"",fmtData(l.agendamento),co.cod,co.obs,l.fechou||"",agendadorNome(l),campanhaDe(l),val[l.key]!=null&&val[l.key]!==""?+val[l.key]:"",m.limpeza||"",m.proc?+m.proc:""]})}
+function leadsDaTabela(mes){return ativos(mes).concat(leadsVindos(mes).filter(l=>!riscoDe(l))).sort((x,y)=>(x.data||"").localeCompare(y.data||""))}
+function linhasLista(mes){return leadsDaTabela(mes).map(l=>{const co=l.live?{cod:l.cod||"",obs:l.obs||""}:codObsHist(l.obs);
+  return [l.canal||"",fmtData(l.data),l.paciente||"",l.contato||"",l.cidade||"",l.interesse||"",l.situacao||"",fmtData(l.agendamento),[co.cod,co.obs].filter(Boolean).join(" · "),l.status||"",agendadorNome(l),agendadorNome(l)==="Bernardo"?campanhaDe(l):""]})}
 async function baixarLista(mes){try{await carregar(LIB.xlsx);const X=window.XLSX;const wb=X.utils.book_new();
-  const ws=X.utils.aoa_to_sheet([CAB_LISTA,...linhasLista(mes)]);ws["!cols"]=[10,22,14,16,16,14,13,13,11,10,9,34,8,12,26,12,8,11].map(w=>({wch:w}));ws["!autofilter"]={ref:"A1:R1"};
-  X.utils.book_append_sheet(wb,ws,"Lista");
-  const ajuda=[["Como preencher a lista de "+nomeMes(mes)],[],["• Uma linha por lead. Para tirar um lead do mês, apague a linha inteira. Para incluir, acrescente uma linha."],["• Ao subir, a lista SUBSTITUI o mês inteiro no Funil (antes disso o sistema baixa um backup)."],["• Datas no formato dd/mm/aaaa. Valores como 250 ou 250,00."],[],["Coluna","Valores aceitos"],
-    ["Canal",OPC.canal.join(", ")],["Cidade",OPC.cidade.join(", ")],["Interesse",OPC.interesse.join(", ")],["Situação","Em contato, Agendado, Reagendado, Perdeu interesse"],["Status","Presença, Faltoso, Cancelado (só para agendados)"],
-    ["Responsável",EQUIPE.join(", ")+" (VINI, SAMI e BER também valem)"],["Campanha",CAMPANHAS.join(", ")+" (só quando o responsável é o Bernardo)"],["Fechou?","Sim ou Não"],["Limpeza","Sim ou Não"],["Procedimentos","número de procedimentos pagos"]];
-  const wa=X.utils.aoa_to_sheet(ajuda);wa["!cols"]=[{wch:16},{wch:110}];X.utils.book_append_sheet(wb,wa,"Como preencher");
-  const buf=X.write(wb,{bookType:"xlsx",type:"array"});await baixar("Lista-completa-"+nomeMes(mes).replace(" ","-")+".xlsx",new Blob([buf]))}
-  catch(e){toast("Não consegui gerar a lista.")}}
+  const ws=X.utils.aoa_to_sheet([CAB_LISTA,...linhasLista(mes)]);ws["!cols"]=[16,11,24,15,15,13,15,11,34,11,13,26].map(w=>({wch:w}));ws["!autofilter"]={ref:"A1:L1"};
+  X.utils.book_append_sheet(wb,ws,nomeMes(mes));
+  const ajuda=[["Como preencher a tabela de "+nomeMes(mes)],[],
+    ["• Uma linha por lead do mês. Para tirar um lead, apague a linha. Para incluir, acrescente uma linha."],
+    ["• Consultas reagendadas para este mês de leads que entraram antes: mantenha a Data de entrada original. O sistema atualiza o lead no mês em que ele entrou, e a presença conta na meta deste mês."],
+    ["• Ao subir, a tabela SUBSTITUI os leads de "+nomeMes(mes)+" no Funil (antes disso o sistema baixa um backup). Valores, limpezas e procedimentos já lançados são mantidos."],
+    ["• Datas no formato dd/mm/aaaa. Em COD / Observação, o código vem primeiro (ex.: 13841 · retorno)."],[],["Coluna","Valores aceitos"],
+    ["Canal",OPC.canal.join(", ")],["Cidade",OPC.cidade.join(", ")],["Interesse",OPC.interesse.join(", ")],["Situação","Em contato, Agendado, Reagendado, Perdeu interesse"],["Status","Presença, Faltoso, Cancelado"],
+    ["Responsável",EQUIPE.join(", ")+" (VINI, SAMI e BER também valem)"],["Campanha",CAMPANHAS.join(", ")+" (só quando o responsável é o Bernardo)"]];
+  const wa=X.utils.aoa_to_sheet(ajuda);wa["!cols"]=[{wch:16},{wch:120}];X.utils.book_append_sheet(wb,wa,"Como preencher");
+  const buf=X.write(wb,{bookType:"xlsx",type:"array"});await baixar("Tabela-"+nomeMes(mes).replace(" ","-")+".xlsx",new Blob([buf]))}
+  catch(e){toast("Não consegui gerar a tabela.")}}
 function casaOpc(v,lista){const s=semAc(v);if(!s)return "";return lista.find(o=>semAc(o)===s)||lista.find(o=>semAc(o).startsWith(s)||s.startsWith(semAc(o)))||null}
 function casaResp(v){const s=semAc(v).replace(/[^a-z]/g,"");if(!s)return "";const al={vini:"Vinícius",vinicius:"Vinícius",sami:"Samara",samara:"Samara",ber:"Bernardo",bernardo:"Bernardo",thaina:"Thainá",tha:"Thainá"};
   return al[s]||EQUIPE.find(n=>s.startsWith(semAc(n)))||null}
 function dataLista(x){if(x instanceof Date&&!isNaN(x))return x.toISOString().slice(0,10);const s=String(x??"").trim();const iso=s.match(/^(\d{4})-(\d{2})-(\d{2})/);if(iso)return iso[0];return dataMkt(x)}
 function lerLista(wb,mes){const aba=wb.SheetNames.find(n=>semAc(n)==="lista")||abaDoMes(wb,mes)||wb.SheetNames[0];const rows=XLSX.utils.sheet_to_json(wb.Sheets[aba],{header:1,raw:true,defval:""});
-  let hi=rows.findIndex(r=>r.some(c=>semAc(c)==="data")&&r.some(c=>semAc(c)==="contato"));if(hi<0)return {erro:"Não achei o cabeçalho (colunas Data e Contato) na aba \""+aba+"\". Use a lista baixada pelo botão ou uma aba com o nome do mês."};
+  let hi=rows.findIndex(r=>r.some(c=>semAc(c)==="data")&&r.some(c=>semAc(c)==="contato"));if(hi<0)return {erro:"Não achei o cabeçalho (colunas Data e Contato) na aba \""+aba+"\". Use a tabela baixada pelo botão ou uma aba com o nome do mês."};
   const cab=rows[hi].map(c=>semAc(c));const ix=(...ns)=>{for(const n of ns){const i=cab.findIndex(c=>c===n);if(i>=0)return i}for(const n of ns){const i=cab.findIndex(c=>c.startsWith(n));if(i>=0)return i}return -1};
-  const I={data:ix("data"),pac:ix("paciente","nome"),con:ix("contato","telefone"),canal:ix("canal"),fonte:ix("fonte"),cid:ix("cidade"),int:ix("interesse"),sit:ix("situacao"),st:ix("status","resultado"),ag:ix("consulta","data da consulta","agendamento"),cod:ix("cod"),obs:ix("observacao","obs"),fec:ix("fechou"),resp:ix("responsavel","agendado por"),camp:ix("campanha"),val:ix("gastou","valor"),limp:ix("limpeza"),proc:ix("procedimento")};
-  const v=(r,i)=>i<0?"":String(r[i]??"").trim();const linhas=[];const avisos=[];const av=(n,t)=>{if(avisos.length<300)avisos.push({n,t})};let vazias=0;
+  const I={data:ix("data"),pac:ix("paciente","nome"),con:ix("contato","telefone"),canal:ix("canal"),fonte:ix("fonte","via"),cid:ix("cidade"),int:ix("interesse"),sit:ix("situacao"),st:ix("status","resultado"),ag:ix("consulta","data da consulta","agendamento"),cod:ix("cod"),obs:ix("observacao","obs"),fec:ix("fechou"),resp:ix("responsavel","agendado por","quem agendou"),camp:ix("campanha"),val:ix("gastou","valor"),limp:ix("limpeza"),proc:ix("procedimento")};
+  const v=(r,i)=>i<0?"":String(r[i]??"").replace(/\s+/g," ").trim();const linhas=[];const avisos=[];const av=(n,t)=>{if(avisos.length<300)avisos.push({n,t})};let vazias=0;
   for(let k=hi+1;k<rows.length;k++){const r=rows[k];const n=k+1;if(!r||!r.some(c=>String(c??"").trim()))continue;
     const data=dataLista(I.data<0?"":r[I.data]);const contato=v(r,I.con),paciente=v(r,I.pac);
     if(!data&&!contato&&!paciente){vazias++;continue}
     if(!data){av(n,"sem data: linha ignorada");continue}
-    if(data.slice(0,7)!==mes)av(n,`data ${fmtData(data)} fora de ${nomeMes(mes)} (entra mesmo assim)`);
-    const L={data,paciente,contato,fonte:v(r,I.fonte),cod:v(r,I.cod),obs:v(r,I.obs),fechou:""};
-    if(I.obs<0&&/obs/.test(cab[I.cod]||"")){const mc=L.cod.match(/^\s*(\d{2,7})\b\s*[|\/·-]?\s*(.*)$/);L.obs=mc?mc[2]:L.cod;L.cod=mc?mc[1]:""}
-    const semCanal=I.canal<0;
-    const alt={canal:x=>CANAL_MKT(x),cidade:x=>CIDADE_MKT(x),interesse:x=>INTER_MKT(x)};
+    const L={n,data,paciente,contato,fonte:v(r,I.fonte),cod:v(r,I.cod),obs:v(r,I.obs),fechou:""};
+    if(I.obs<0||I.obs===I.cod){const mc=L.cod.match(/^\s*(\d{2,7})\b\s*[|\/·-]?\s*(.*)$/);L.obs=mc?mc[2]:L.cod;L.cod=mc?mc[1]:""}
+    const semCanal=I.canal<0;const alt={canal:x=>CANAL_MKT(x),cidade:x=>CIDADE_MKT(x),interesse:x=>INTER_MKT(x)};
     for(const [campo,i,lista,nome] of [["canal",semCanal?I.fonte:I.canal,OPC.canal,semCanal?"Fonte":"Canal"],["cidade",I.cid,OPC.cidade,"Cidade"],["interesse",I.int,OPC.interesse,"Interesse"]]){const bruto=v(r,i);let c=casaOpc(bruto,lista);
       if(c===null||(semCanal&&campo==="canal")){const a=bruto?alt[campo](bruto):"";if(a&&lista.includes(a))c=a}
       if(c===null){av(n,`${nome} "${bruto}" não existe no Funil (fica como está escrito)`);L[campo]=bruto}else L[campo]=c}
@@ -1076,58 +1102,92 @@ function lerLista(wb,mes){const aba=wb.SheetNames.find(n=>semAc(n)==="lista")||a
     if(!sit&&st)sit="Agendado";
     L.situacao=sit;L.status=st;
     L.agendamento=I.ag<0?"":dataLista(r[I.ag]);if(ehAgS(sit)&&!L.agendamento)av(n,"agendado sem data da consulta");
+    L.vindo=data.slice(0,7)<mes;
+    if(data.slice(0,7)>mes)av(n,`data ${fmtData(data)} depois de ${nomeMes(mes)} (entra em ${nomeMes(mes)} mesmo assim)`);
     const fe=semAc(v(r,I.fec));L.fechou=fe.startsWith("s")?"Sim":fe.startsWith("n")?"Não":"";
-    const rb=v(r,I.resp);let rp=casaResp(rb);if(rp===null){const m=RESP_MAP(rb);if(m)rp=m}if(rp===null){av(n,`Responsável "${rb}" não reconhecido (ficou em branco)`);L.agPor=""}else L.agPor=rp;
-    const cb=v(r,I.camp);L.campanha=cb?(CAMPANHAS.find(c=>semAc(c).includes(semAc(cb).replace("campanha","").trim()))||(/profil/.test(semAc(cb))?CAMPANHAS[0]:/reativ/.test(semAc(cb))?CAMPANHAS[1]:"")):"";
-    if(cb&&!L.campanha)av(n,`Campanha "${cb}" não reconhecida`);
-    const vb=I.val<0?"":r[I.val];const vv=typeof vb==="number"?Math.round(vb*100)/100:numBR(vb);L.valor=vv!=null&&!isNaN(vv)&&vv>0?vv:null;if(vv!=null&&isNaN(vv))av(n,`valor "${vb}" não é número`);
+    const rb=v(r,I.resp);let rp=casaResp(rb);if(rp===null){const m=RESP_MAP(rb);if(m)rp=m}
+    if(rp===null){av(n,`Responsável "${rb}" não reconhecido (ficou em branco)`);L.agPor=""}else L.agPor=rp;
+    const cb=v(r,I.camp);L.campanha=cb?(/profil/.test(semAc(cb))?CAMPANHAS[0]:/reativ/.test(semAc(cb))?CAMPANHAS[1]:(CAMPANHAS.find(c=>semAc(c)===semAc(cb))||"")):"";
+    if(cb&&!L.campanha)av(n,`Campanha "${cb}" não reconhecida`);if(L.agPor==="Bernardo"&&!L.campanha&&ehAgS(sit))av(n,"Bernardo sem campanha");
+    const vb=I.val<0?"":r[I.val];const vv=I.val<0?null:(typeof vb==="number"?Math.round(vb*100)/100:numBR(vb));L.valor=vv!=null&&!isNaN(vv)&&vv>0?vv:null;
     const lb=semAc(v(r,I.limp));L.limpeza=lb.startsWith("s")?"Sim":lb.startsWith("n")?"Não":"";
     const pr=parseInt(v(r,I.proc),10);L.proc=isFinite(pr)&&pr>0?pr:0;
     linhas.push(L)}
   return {aba,linhas,avisos,vazias}}
+// Acha o lead original (mesmo telefone ou COD) no mês em que entrou
+function mesmoLead(l,L){const t=tel8(L.contato);const c=L.cod&&L.cod.length>=3?L.cod:"";return (t&&tel8(l.contato)===t)||(c&&codsLead(l).has(c))}
+function acharOriginal(L,mes){const dm=L.data.slice(0,7);const meses=[dm,...MESES.filter(m=>m<mes&&m!==dm)];let cand=[];
+  for(const m of meses){const c=ativos(m).filter(l=>mesmoLead(l,L));if(c.length){cand=cand.concat(c)}}
+  if(!cand.length)return null;return cand.find(l=>l.data===L.data&&l.agendamento&&l.agendamento.slice(0,7)===mes)||cand.find(l=>l.data===L.data)||cand.find(l=>l.agendamento&&l.agendamento.slice(0,7)===mes)||null}
 function resumoLista(ls){const ag=ls.filter(l=>ehAgS(l.situacao)||OPC.status.includes(l.status));const pr={};for(const l of ag)if(l.agPor)pr[l.agPor]=(pr[l.agPor]||0)+1;
   return {leads:ls.length,agend:ag.length,pres:ls.filter(l=>l.status==="Presença").length,falt:ls.filter(l=>l.status==="Faltoso").length,pr}}
 async function lerArquivoLista(file){if(!S.isOwner)return;const mes=S.listaMes;if(!mes)return;
   try{await carregar(LIB.xlsx);const wb=XLSX.read(await file.arrayBuffer(),{type:"array",cellDates:true});const lido=lerLista(wb,mes);
-    if(lido.erro){toast(lido.erro);return}if(!lido.linhas.length){toast("A lista não tem nenhum lead com data.");return}
-    const atual=ativos(mes).map(l=>({situacao:l.situacao,status:l.status,agPor:agendadorNome(l)}));
-    S.listaPrev={mes,arquivo:file.name,...lido,novo:resumoLista(lido.linhas),atual:resumoLista(atual)};S.listaTxt="";render()}
+    if(lido.erro){toast(lido.erro);return}if(!lido.linhas.length){toast("A tabela não tem nenhum lead com data.");return}
+    // Linha com data de mês anterior: se o lead já está guardado neste mês (data trocada), continua neste mês; senão é consulta reagendada e atualiza o lead original
+    const doMesAtual=ativos(mes);let achados=0;const naoAchados=[];
+    for(const L of lido.linhas)if(L.vindo){if(doMesAtual.some(l=>l.data===L.data&&mesmoLead(l,L))){L.vindo=false;continue}
+      const o=acharOriginal(L,mes);L.orig=o?o.key:null;if(o)achados++;else{naoAchados.push(L.n);L.vindo=false}}
+    for(const n of naoAchados)lido.avisos.push({n,t:"data de mês anterior e não achei o lead original lá: entra como lead deste mês"});
+    lido.avisos.sort((a,b)=>a.n-b.n);
+    const atual=leadsDaTabela(mes).map(l=>({situacao:l.situacao,status:l.status,agPor:agendadorNome(l)}));
+    S.listaPrev={mes,arquivo:file.name,...lido,achados,novo:resumoLista(lido.linhas),atual:resumoLista(atual)};S.listaTxt="";render()}
   catch(e){toast("Não consegui ler a planilha. Confira se é um arquivo .xlsx.")}}
 function vLista(){if(!S.isOwner)return "";const meses=MESES.filter(m=>isLive(m)||(S.hist&&S.hist.meses&&S.hist.meses[m]));if(!meses.length)return "";
   const mes=meses.includes(S.listaMes)?S.listaMes:(meses.includes(S.mes)?S.mes:meses[meses.length-1]);S.listaMes=mes;if(isLive(mes))assinarMes(mes);
-  const p=S.listaPrev&&S.listaPrev.mes===mes?S.listaPrev:null;const n=ativos(mes).length;
-  let h=`<div class="card"><h2>Corrigir um mês pela lista completa <small>só você vê este cartão</small></h2>
-   <p class="small" style="margin-top:0">Para ajustar um mês (inclusive meses anteriores): <b>1.</b> baixe a lista completa do mês, <b>2.</b> corrija no Excel (leads, responsáveis, situação, status, valores, limpeza…), <b>3.</b> envie de volta. A lista enviada <b>substitui o mês inteiro</b> no Funil. Antes de gravar, o sistema mostra o resumo e baixa um backup.</p>
+  const p=S.listaPrev&&S.listaPrev.mes===mes?S.listaPrev:null;const n=ativos(mes).length,nv=leadsVindos(mes).filter(l=>!riscoDe(l)).length;
+  let h=`<div class="card"><h2>Tabela única do mês <small>só você vê este cartão</small></h2>
+   <p class="small" style="margin-top:0">Para ajustar um mês (inclusive meses anteriores): <b>1.</b> baixe a tabela do mês, <b>2.</b> corrija no Excel, <b>3.</b> envie de volta. Colunas: <b>Canal · Data · Paciente · Contato · Cidade · Interesse · Situação · Consulta · COD / Observação · Status · Responsável · Campanha</b> (campanha só para o Bernardo).
+   A tabela <b>substitui os leads do mês</b>. As consultas reagendadas para o mês, de leads que entraram antes, vêm junto e <b>atualizam o lead original</b>, sem duplicar. Valores, limpezas e procedimentos já lançados são mantidos.</p>
    <div class="row" style="gap:10px;align-items:flex-end;flex-wrap:wrap">
     <label class="f" for="ls-mes" style="max-width:220px">Mês<select id="ls-mes" data-a="listames">${meses.map(k=>`<option value="${k}"${k===mes?" selected":""}>${esc(nomeMes(k))}</option>`).join("")}</select></label>
-    <button class="btn" data-a="listabaixar" data-m="${mes}">⬇ Baixar lista de ${esc(nomeMes(mes))} (${NUM.format(n)} leads)</button>
-    <label class="f" for="ls-file">Enviar a lista corrigida (.xlsx)<input id="ls-file" type="file" accept=".xlsx,.xls" data-a="listafile"></label></div>`;
+    <button class="btn" data-a="listabaixar" data-m="${mes}">⬇ Baixar tabela de ${esc(nomeMes(mes))} (${NUM.format(n)} leads${nv?` + ${NUM.format(nv)} reagendados`:""})</button>
+    <label class="f" for="ls-file">Enviar a tabela corrigida (.xlsx)<input id="ls-file" type="file" accept=".xlsx,.xls" data-a="listafile"></label></div>`;
   if(p){const lst=o=>Object.entries(o).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${esc(k)}: <b>${NUM.format(v)}</b>`).join(" · ")||"–";
     const lin=(t,a,b)=>`<tr><td>${t}</td><td class="num">${NUM.format(a)}</td><td class="num"><b>${NUM.format(b)}</b>${b!==a?` <span class="${b>a?"d-up":"d-dn"}">(${b>a?"+":""}${NUM.format(b-a)})</span>`:""}</td></tr>`;
-    h+=`<div class="banner info" style="margin-top:12px"><span>Arquivo <b>${esc(p.arquivo)}</b> · aba <b>${esc(p.aba)}</b> · <b>${NUM.format(p.linhas.length)}</b> leads lidos${p.vazias?` · ${NUM.format(p.vazias)} linhas vazias ignoradas`:""}.</span></div>
-     <table class="tbl" style="margin-top:10px;max-width:520px"><thead><tr><th>${esc(nomeMes(mes))}</th><th>Hoje no Funil</th><th>Com a lista</th></tr></thead><tbody>
-      ${lin("Leads",p.atual.leads,p.novo.leads)}${lin("Agendados",p.atual.agend,p.novo.agend)}${lin("Presenças",p.atual.pres,p.novo.pres)}${lin("Faltas",p.atual.falt,p.novo.falt)}</tbody></table>
-     <div class="small" style="margin-top:8px;line-height:1.9">Agendados por responsável (com a lista): ${lst(p.novo.pr)}</div>
+    const nMes=p.linhas.filter(L=>!L.vindo).length;
+    h+=`<div class="banner info" style="margin-top:12px"><span>Arquivo <b>${esc(p.arquivo)}</b> · aba <b>${esc(p.aba)}</b> · <b>${NUM.format(p.linhas.length)}</b> linhas lidas: <b>${NUM.format(nMes)}</b> leads de ${esc(nomeMes(mes))}${p.achados?` e <b>${NUM.format(p.achados)}</b> consultas reagendadas de meses anteriores`:""}${p.vazias?` · ${NUM.format(p.vazias)} linhas vazias ignoradas`:""}.</span></div>
+     <table class="tbl" style="margin-top:10px;max-width:560px"><thead><tr><th>${esc(nomeMes(mes))} (com reagendados)</th><th>Hoje no Funil</th><th>Com a tabela</th></tr></thead><tbody>
+      ${lin("Linhas",p.atual.leads,p.novo.leads)}${lin("Agendados",p.atual.agend,p.novo.agend)}${lin("Presenças",p.atual.pres,p.novo.pres)}${lin("Faltas",p.atual.falt,p.novo.falt)}</tbody></table>
+     <div class="small" style="margin-top:8px;line-height:1.9">Agendados por responsável (com a tabela): ${lst(p.novo.pr)}</div>
      ${p.avisos.length?`<details style="margin-top:8px"${p.avisos.length<=8?" open":""}><summary class="small"><b>${NUM.format(p.avisos.length)} aviso${p.avisos.length===1?"":"s"}</b> para conferir</summary><div class="small" style="max-height:220px;overflow:auto;line-height:1.7;margin-top:6px">${p.avisos.map(a=>`Linha ${a.n}: ${esc(a.t)}`).join("<br>")}</div></details>`:`<div class="small" style="margin-top:8px;color:var(--ok)">Nenhum aviso: todas as linhas foram reconhecidas.</div>`}
-     <div class="banner warn" style="margin-top:12px"><span>Ao confirmar, os <b>${NUM.format(n)} leads</b> atuais de ${esc(nomeMes(mes))} são trocados pelos <b>${NUM.format(p.linhas.length)}</b> da lista, junto com responsáveis, campanhas, valores, limpezas e procedimentos do mês. O investimento do mês não muda.</span></div>
+     <div class="banner warn" style="margin-top:12px"><span>Ao confirmar, os <b>${NUM.format(n)} leads</b> de ${esc(nomeMes(mes))} são trocados pelos <b>${NUM.format(nMes)}</b> da tabela${p.achados?`, e <b>${NUM.format(p.achados)}</b> leads de meses anteriores são atualizados (situação, consulta, status, responsável, campanha)`:""}. Valores, limpezas, procedimentos e o investimento do mês são mantidos.</span></div>
      <div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap;margin-top:10px"><label class="f" for="ls-txt">Para confirmar, digite SUBSTITUIR<input id="ls-txt" data-a="listatxt" autocomplete="off" value="${esc(S.listaTxt||"")}"></label>
       <button class="btn danger" data-a="listaok"${(S.listaTxt||"").trim().toUpperCase()==="SUBSTITUIR"?"":" disabled"}>Substituir ${esc(nomeMes(mes))}</button>
       <button class="btn" data-a="listacancel">Cancelar</button><span class="small muted" id="ls-prog"></span></div>`}
   return h+`</div>`}
+function camposLista(L){return {canal:L.canal,data:L.data,paciente:L.paciente,contato:L.contato,cidade:L.cidade,interesse:L.interesse,situacao:L.situacao,status:L.status,cod:L.cod,obs:L.obs,agendamento:L.agendamento,fechou:L.fechou,fonte:L.fonte||L.canal}}
+const arrHist=(L,velho)=>[L.canal,L.data,L.contato,L.cidade,L.interesse,L.situacao,L.status,L.cod?(L.obs?L.cod+" · "+L.obs:L.cod):L.obs,L.agendamento,L.fechou||(velho&&velho[9])||"",L.fonte||(velho&&velho[10])||L.canal,L.paciente||(velho&&velho[11])||""];
 async function aplicarLista(){const p=S.listaPrev;if(!S.isOwner||!p)return;if((S.listaTxt||"").trim().toUpperCase()!=="SUBSTITUIR")return;const mes=p.mes;
   const b=document.querySelector('[data-a="listaok"]');if(b)b.disabled=true;const msg=t=>{const e=document.getElementById("ls-prog");if(e)e.textContent=t};const t=new Date().toISOString();
   try{msg("Baixando o backup…");await baixarBackup();await new Promise(r=>setTimeout(r,800));
-    const antigos=leadsDo(mes).map(l=>l.key);const novosVal={},novosMet={};
-    if(isLive(mes)){const ls=leadsDo(mes).filter(l=>l.live);
+    const doMes=p.linhas.filter(L=>!L.vindo),vindas=p.linhas.filter(L=>L.vindo&&L.orig);
+    // 1) consultas reagendadas: atualizam o lead original no mês em que ele entrou
+    const histMud={};let iv=0;
+    for(const L of vindas){const o=acharLead(L.orig);if(!o)continue;iv++;msg(`Atualizando reagendados ${iv} de ${vindas.length}…`);
+      if(o.live){const up={situacao:L.situacao,status:L.status,agendamento:L.agendamento,agPor:L.agPor,campanha:L.agPor==="Bernardo"?L.campanha:""};
+        if(L.paciente)up.paciente=L.paciente;if(L.cod||L.obs){up.cod=L.cod;up.obs=L.obs}
+        await serial(o.key,()=>S.db.doc("m/"+o.mes+"/leads/"+o.id).update(up))}
+      else{const m=o.mes;const idx=+String(o.key).split("-").pop();const arr=histMud[m]||(histMud[m]=S.hist.meses[m].slice());const velho=arr[idx];
+        arr[idx]=arrHist({...L,canal:L.canal||velho[0],cidade:L.cidade||velho[3],interesse:L.interesse||velho[4],data:velho[1]},velho);
+        (S.resp[m]=S.resp[m]||{})[o.key]=L.agPor;if(!L.agPor)delete S.resp[m][o.key];
+        (S.camp[m]=S.camp[m]||{});if(L.agPor==="Bernardo"&&L.campanha)S.camp[m][o.key]=L.campanha;else delete S.camp[m][o.key]}}
+    for(const [m,arr] of Object.entries(histMud)){await S.db.doc("hist/"+m).set({json:JSON.stringify(arr)});S.hist.meses[m]=arr;
+      await S.db.doc("resp/"+m).set({mapa:S.resp[m]||{},em:t,por:S.me||""});await S.db.doc("camp/"+m).set({mapa:S.camp[m]||{},em:t,por:S.me||""})}
+    // 2) leads do mês: substitui; valores/limpeza/procedimentos passam para o lead novo de mesmo telefone/COD
+    const a0=S.adm[mes]||{};const valAnt=a0.valores||{},metAnt=a0.metas||{};const velhos=leadsDo(mes);const porChave={};
+    for(const l of velhos){const ks=[tel8(l.contato)&&"t"+tel8(l.contato),...[...codsLead(l)].map(c=>"c"+c)].filter(Boolean);for(const k of ks)if(!porChave[k])porChave[k]=l.key}
+    const herda=L=>{const ks=[tel8(L.contato)&&"t"+tel8(L.contato),L.cod&&L.cod.length>=3&&"c"+L.cod].filter(Boolean);for(const k of ks)if(porChave[k])return porChave[k];return null};
+    const novosVal={},novosMet={};const guarda=(nk,L)=>{const ok=herda(L);const v=L.valor||(ok&&valAnt[ok]);if(v)novosVal[nk]=v;
+      const mt={...(ok&&metAnt[ok]||{}),...(L.limpeza?{limpeza:L.limpeza}:{}),...(L.proc?{proc:L.proc}:{})};if(Object.keys(mt).length)novosMet[nk]=mt};
+    if(isLive(mes)){const ls=velhos.filter(l=>l.live);
       for(let j=0;j<ls.length;j+=20){await Promise.all(ls.slice(j,j+20).map(l=>S.db.doc("m/"+mes+"/leads/"+l.id).delete()));msg(`Apagando ${Math.min(ls.length,j+20)} de ${ls.length}…`)}
-      for(let j=0;j<p.linhas.length;j+=20){await Promise.all(p.linhas.slice(j,j+20).map(async L=>{
-        const d={canal:L.canal,data:L.data,paciente:L.paciente,contato:L.contato,cidade:L.cidade,interesse:L.interesse,situacao:L.situacao,status:L.status,cod:L.cod,obs:L.obs,agendamento:L.agendamento,fechou:L.fechou,fonte:L.fonte,agPor:L.agPor,campanha:L.agPor==="Bernardo"?L.campanha:"",resp:"",criado:t,anteriores:[],notas:[],importadoLista:t};
-        const ref=await S.db.collection("m/"+mes+"/leads").add(d);if(L.valor)novosVal[ref.id]=L.valor;if(L.limpeza||L.proc)novosMet[ref.id]={...(L.limpeza?{limpeza:L.limpeza}:{}),...(L.proc?{proc:L.proc}:{})}}));
-        msg(`Gravando ${Math.min(p.linhas.length,j+20)} de ${p.linhas.length}…`)}
+      for(let j=0;j<doMes.length;j+=20){await Promise.all(doMes.slice(j,j+20).map(async L=>{
+        const d={...camposLista(L),agPor:L.agPor,campanha:L.agPor==="Bernardo"?L.campanha:"",resp:"",criado:t,anteriores:[],notas:[],importadoLista:t};
+        const ref=await S.db.collection("m/"+mes+"/leads").add(d);guarda(ref.id,L)}));msg(`Gravando ${Math.min(doMes.length,j+20)} de ${doMes.length}…`)}
       try{await S.db.doc("resp/"+mes).delete()}catch(e){}if(S.resp)delete S.resp[mes]}
     else{const arr=[],mapa={},camp={};
-      p.linhas.forEach((L,i)=>{const k="h-"+mes+"-"+i;arr.push([L.canal,L.data,L.contato,L.cidade,L.interesse,L.situacao,L.status,L.cod?(L.obs?L.cod+" · "+L.obs:L.cod):L.obs,L.agendamento,L.fechou,L.fonte,L.paciente]);
-        if(L.agPor)mapa[k]=L.agPor;if(L.agPor==="Bernardo"&&L.campanha)camp[k]=L.campanha;if(L.valor)novosVal[k]=L.valor;if(L.limpeza||L.proc)novosMet[k]={...(L.limpeza?{limpeza:L.limpeza}:{}),...(L.proc?{proc:L.proc}:{})}});
+      doMes.forEach((L,i)=>{const k="h-"+mes+"-"+i;arr.push(arrHist(L,null));if(L.agPor)mapa[k]=L.agPor;if(L.agPor==="Bernardo"&&L.campanha)camp[k]=L.campanha;guarda(k,L)});
       msg("Gravando o mês…");
       await S.db.doc("hist/"+mes).set({json:JSON.stringify(arr)});S.hist.meses[mes]=arr;
       await S.db.doc("resp/"+mes).set({mapa,em:t,por:S.me||""});S.resp[mes]=mapa;
@@ -1135,10 +1195,11 @@ async function aplicarLista(){const p=S.listaPrev;if(!S.isOwner||!p)return;if((S
       const pref="h-"+mes+"-";const it=S.risc[mes]||{};const fica={};for(const [k,v] of Object.entries(it))if(!k.startsWith(pref))fica[k]=v;
       await serial("risc/"+mes,()=>S.db.doc("risc/"+mes).set({itens:fica}));S.risc[mes]=fica}
     msg("Gravando valores…");
-    await salvarAdm(mes,n=>{for(const k of antigos){delete n.valores[k];delete n.metas[k]}if(!isLive(mes))for(const k of Object.keys(n.valores))if(k.startsWith("h-"+mes+"-"))delete n.valores[k];
-      if(!isLive(mes))for(const k of Object.keys(n.metas))if(k.startsWith("h-"+mes+"-"))delete n.metas[k];Object.assign(n.valores,novosVal);Object.assign(n.metas,novosMet)});
+    await salvarAdm(mes,nn=>{for(const l of velhos){delete nn.valores[l.key];delete nn.metas[l.key]}
+      if(!isLive(mes)){for(const k of Object.keys(nn.valores))if(k.startsWith("h-"+mes+"-"))delete nn.valores[k];for(const k of Object.keys(nn.metas))if(k.startsWith("h-"+mes+"-"))delete nn.metas[k]}
+      Object.assign(nn.valores,novosVal);Object.assign(nn.metas,novosMet)});
     for(const x of (S.solic||[]).filter(x=>x.mes===mes)){try{await S.db.doc("solic/"+x.sid).delete()}catch(e){}}
-    S.listaPrev=null;S.listaTxt="";toast(`${nomeMes(mes)} atualizado pela lista: ${NUM.format(p.linhas.length)} leads. O backup foi baixado antes.`);agendarSync();render()}
+    S.listaPrev=null;S.listaTxt="";toast(`${nomeMes(mes)} atualizado: ${NUM.format(doMes.length)} leads${iv?` e ${NUM.format(iv)} reagendados de meses anteriores`:""}. O backup foi baixado antes.`);agendarSync();render()}
   catch(e){tratarErro(e);if(b)b.disabled=false;msg("Parou no meio. O backup foi baixado: me avise antes de tentar de novo.")}}
 function vImportMkt(){if(!S.isAdm)return "";const mes=S.mes;const p=S.mktPrev&&S.mktPrev.mes===mes?S.mktPrev:null;
   let h=`<div class="card"><h2>Importar leads do mês <small>planilha "Marketing 2026" com a coluna Responsável</small></h2>
@@ -1548,7 +1609,9 @@ document.addEventListener("click",e=>{const t=e.target.closest("[data-a]");
   else if(a==="irpend"){S.mes=mesAtual;Object.assign(S.f,{res:"",sit:"",pend:true,risc:false})}
   else if(a==="exp"){const b=t;b.disabled=true;const old=b.textContent;b.textContent="Gerando…";exportar(t.dataset.v,S.mes).finally(()=>{b.disabled=false;b.textContent=old})}
   else if(a==="backup"){baixarBackup()}
-  else if(a==="limpaf"){Object.assign(S.f,{res:"",sit:"",cidade:"",canal:"",interesse:"",resp:"",busca:"",pend:false,risc:false,dup:false,st:"",eDe:"",eAte:"",cDe:"",cAte:"",lim:150});render()}
+  else if(a==="limpaf"){Object.assign(S.f,{res:"",sit:"",cidade:"",canal:"",interesse:"",resp:"",busca:"",pend:false,risc:false,dup:false,st:"",eDe:"",eAte:"",cDe:"",cAte:"",escopo:"mes",lim:150});render()}
+  else if(a==="lupa"){S.f.aberto=!S.f.aberto;render();if(S.f.aberto)setTimeout(()=>{const e=document.getElementById("fb");if(e)e.focus()},30)}
+  else if(a==="escopo"){S.f.escopo=t.dataset.v;S.f.lim=150;render()}
   else if(a==="riscf"){S.f.risc=!S.f.risc;S.f.sit="";S.f.pend=false;render()}
   else if(a==="verlead"){S.sel={key:t.dataset.k};renderDrawer()}
   else if(a==="aprovexc"){if(t.dataset.ok){decidirExc(t.dataset.k,true)}else{t.dataset.ok="1";t.textContent="Confirmar exclusão"}}
