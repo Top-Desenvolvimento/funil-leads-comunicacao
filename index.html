@@ -468,7 +468,7 @@ async function escolherPP(m,v){const c=m.dataset.c,key=m.dataset.k;fecharPP();
   if(c==="status"&&v&&!noGrupoAg(l))up.situacao="Agendado";
   if(c==="situacao"&&!ehAgS(v)&&l.status)up.status="";
   const t=new Date().toISOString();const para=up.situacao||(c==="situacao"?v:l.situacao)||"";
-  up.notas=[...l.notas,{u:S.me||"",t,de:l.situacao||"",para,st:c==="status"?v:"",txt:`${ROT[c]}: ${antes||"–"} → ${v||"–"}`}].slice(-60);up.atualizado=t;up.atualizadoPor=S.me||"";
+  up.notas=[...l.notas,{u:S.me||"",t,de:l.situacao||"",para,st:c==="status"?v:"",txt:`${ROT[c]}: ${antes||"–"} → ${v||"–"}`,campos:[c]}].slice(-60);up.atualizado=t;up.atualizadoPor=S.me||"";
   try{await serial(l.key,()=>S.db.doc("m/"+l.mes+"/leads/"+l.id).update(up));if(c==="situacao"&&ehAgS(v)&&!l.agendamento)toast(v+": abra o lead e preencha a data da consulta.")}catch(e){tratarErro(e)}}
 const podeEscrever=()=>!!S.db&&S.canWrite!==false&&!S.readOnlyForced;
 function toast(msg){const t=document.createElement("div");t.className="toast";t.textContent=msg;document.body.appendChild(t);setTimeout(()=>t.remove(),2600)}
@@ -676,7 +676,7 @@ async function salvarLead(){const l=acharLead(S.sel.key);if(!l||!l.live)return;c
   const mud={};for(const c of campos)if((d[c]||"")!==(l[c]||""))mud[c]=d[c]||"";
   const nota=(d.nota||"").trim();
   if(!Object.keys(mud).length&&!nota){S.sel=null;render();return}
-  const n={u:S.me||"",t:new Date().toISOString(),de:l.situacao||"",para:d.situacao||"",st:mud.status!==undefined?mud.status:"",txt:nota};
+  const n={u:S.me||"",t:new Date().toISOString(),de:l.situacao||"",para:d.situacao||"",st:mud.status!==undefined?mud.status:"",txt:nota,campos:Object.keys(mud)};
   const corpo={...mud,notas:[...l.notas,n].slice(-60),atualizado:n.t,atualizadoPor:S.me||""};
   const btn=document.getElementById("d-save");if(btn)btn.disabled=true;
   try{await serial(l.key,()=>S.db.doc("m/"+l.mes+"/leads/"+l.id).update(corpo));toast("Salvo no funil.");S.sel=null;render()}
@@ -1327,6 +1327,9 @@ const diaLocal=d=>{const x=new Date(d);return isNaN(x)?"":x.getFullYear()+"-"+St
 const somaDias=(iso,n)=>diaLocal(new Date(new Date(iso+"T12:00").getTime()+n*864e5));
 // dia em que o lead foi agendado: 1ª anotação que mudou para Agendado; sem anotação, a data de entrada
 function diaDoAgendamento(l){const n=(l.notas||[]).find(n=>notaAg(n)&&n.t);return n?diaLocal(n.t):(l.data||"")}
+// Conta como agendamento do dia: lead novo já agendado, mudança para Agendado/Reagendado, ou data da consulta alterada (1 por lead por dia)
+const evAg=n=>!!n&&!!n.u&&n.u!=="robo"&&n.u!=="import"&&ehAgS(n.para)&&(!ehAgS(n.de)||(Array.isArray(n.campos)&&n.campos.includes("agendamento")));
+function diasDeAgendamento(l){const ds=new Set();for(const n of l.notas||[])if(evAg(n)&&n.t)ds.add(diaLocal(n.t));if(!ds.size){const d=diaDoAgendamento(l);if(d)ds.add(d)}return ds}
 function periodoRanking(){const r=S.rk||{p:"hoje"},p=r.p;const d=new Date(hoje+"T12:00");
   if(p==="ontem"){const o=somaDias(hoje,-1);return [o,o,"Ontem"]}
   if(p==="semana"){const w=(d.getDay()+6)%7;return [somaDias(hoje,-w),hoje,"Esta semana"]}
@@ -1339,7 +1342,7 @@ function periodoRanking(){const r=S.rk||{p:"hoje"},p=r.p;const d=new Date(hoje+"
 function calcRanking(ini,fim){for(const m of MESES)if(isLive(m)&&m<=fim.slice(0,7)&&S.db)assinarMes(m);const g={};const add=n=>g[n]||(g[n]={ag:0,pres:0,falt:0});for(const n of EQUIPE)add(n);let midia=0;
   for(const k of MESES){if(k.slice(0,7)>fim.slice(0,7)&&k>mesAtual)continue;
     for(const l of ativos(k)){if(!(noGrupoAg(l)||R.agend(l)))continue;const n=agendadorNome(l)||"Sem responsável";
-      const da=diaDoAgendamento(l);if(da&&da>=ini&&da<=fim)add(n).ag++;
+      for(const da of diasDeAgendamento(l))if(da>=ini&&da<=fim)add(n).ag++;
       const dc=l.agendamento||"";if(dc&&dc>=ini&&dc<=fim){if(R.pres(l)){add(n).pres++;if(isMidia(l))midia++}else if(R.falt(l))add(n).falt++}}}
   return {g,midia}}
 function vRanking(){const r=S.rk||{p:"hoje"};const [ini,fim,rot]=periodoRanking();const {g,midia}=calcRanking(ini,fim);
@@ -1401,6 +1404,7 @@ function vInicio(){const mesH=mesAtual,ano=mesH.slice(0,4);
   const doMes=ativos(mesH);const iMes=MESES.indexOf(mesH);const mesAnt=MESES[iMes-1];
   // HOJE
   const entraram=doMes.filter(l=>l.data===hoje);const entAg=entraram.filter(R.agend).length;
+  const agHoje=[];for(const k of MESES)if(k<=mesH&&isLive(k))for(const l of ativos(k))if((noGrupoAg(l)||R.agend(l))&&diasDeAgendamento(l).has(hoje))agHoje.push(l);
   const consultas=[];for(const k of MESES)if(k<=mesH)for(const l of ativos(k))if(l.agendamento===hoje)consultas.push(l);
   const cP=consultas.filter(R.pres).length,cF=consultas.filter(R.falt).length,cC=consultas.filter(R.canc).length,cS=consultas.length-cP-cF-cC;
   const atras=[];for(const k of MESES)if(k<=mesH&&isLive(k))for(const l of ativos(k))if(l.agendamento&&l.agendamento<hoje&&ehAgS(l.situacao)&&!l.status)atras.push(l);
@@ -1408,6 +1412,7 @@ function vInicio(){const mesH=mesAtual,ano=mesH.slice(0,4);
    <div class="small muted">Números de todos os canais e cidades. Lançamentos riscados (que voltaram em outro mês) não contam.</div></div>
    <a class="btn" href="#lancamentos">Ir para os lançamentos</a></div><div class="home">`;
   h+=`<div class="card blk"><h2>Hoje <span class="tag info">${esc(fmtData(hoje))}</span></h2><div class="mini">
+   ${mini("Agendamentos de hoje",NUM.format(agHoje.length),"novos agendados + remarcados",porColab(agHoje,agendadorNome))}
    ${mini("Entraram hoje",NUM.format(entraram.length),entAg?NUM.format(entAg)+" já agendados":"novos leads",porColab(entraram,respNome))}
    ${mini("Consultas de hoje",NUM.format(consultas.length),"marcadas para hoje",porColab(consultas,agendadorNome))}
    ${mini("Presenças",NUM.format(cP),consultas.length?pct(cP/consultas.length)+" das consultas":"",porColab(consultas.filter(R.pres),agendadorNome))}
